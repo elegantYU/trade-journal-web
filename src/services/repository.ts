@@ -1,0 +1,172 @@
+import { v4 as uuid } from 'uuid';
+import { db } from '@/db/database';
+import type { DailyReview, DailyReviewDraft, StoredImage, TradeDraft, TradeRecord } from '@/types';
+
+function now() {
+  return Date.now();
+}
+
+export const tradeRepo = {
+  async getAll(): Promise<TradeRecord[]> {
+    return db.trades.orderBy('openedAt').reverse().toArray();
+  },
+
+  async getById(id: string): Promise<TradeRecord | undefined> {
+    return db.trades.get(id);
+  },
+
+  async getByDate(dateStr: string): Promise<TradeRecord[]> {
+    const start = new Date(`${dateStr}T00:00:00`).getTime();
+    const end = new Date(`${dateStr}T23:59:59.999`).getTime();
+    const all = await db.trades.toArray();
+    return all
+      .filter((t) => {
+        const ts = t.closedAt ?? t.openedAt;
+        return ts >= start && ts <= end;
+      })
+      .sort((a, b) => (b.closedAt ?? b.openedAt) - (a.closedAt ?? a.openedAt));
+  },
+
+  async create(draft: TradeDraft): Promise<TradeRecord> {
+    const ts = now();
+    const record: TradeRecord = {
+      ...draft,
+      id: uuid(),
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    await db.trades.add(record);
+    return record;
+  },
+
+  async update(id: string, patch: Partial<TradeDraft>): Promise<TradeRecord> {
+    const existing = await db.trades.get(id);
+    if (!existing) throw new Error('交易记录不存在');
+    const updated: TradeRecord = { ...existing, ...patch, updatedAt: now() };
+    await db.trades.put(updated);
+    return updated;
+  },
+
+  async remove(id: string): Promise<void> {
+    await db.transaction('rw', [db.trades, db.images], async () => {
+      await db.images.where('tradeId').equals(id).delete();
+      await db.trades.delete(id);
+    });
+  },
+};
+
+export const imageRepo = {
+  async getByTradeId(tradeId: string): Promise<StoredImage[]> {
+    return db.images.where('tradeId').equals(tradeId).sortBy('createdAt');
+  },
+
+  async add(tradeId: string, file: File, caption?: string): Promise<StoredImage> {
+    const compressed = await compressImage(file);
+    const image: StoredImage = {
+      id: uuid(),
+      tradeId,
+      blob: compressed,
+      mimeType: 'image/jpeg',
+      caption,
+      createdAt: now(),
+    };
+    await db.images.add(image);
+
+    const trade = await db.trades.get(tradeId);
+    if (trade) {
+      await db.trades.update(tradeId, {
+        imageIds: [...trade.imageIds, image.id],
+        updatedAt: now(),
+      });
+    }
+    return image;
+  },
+
+  async remove(imageId: string): Promise<void> {
+    const image = await db.images.get(imageId);
+    if (!image) return;
+
+    await db.transaction('rw', [db.trades, db.images], async () => {
+      const trade = await db.trades.get(image.tradeId);
+      if (trade) {
+        await db.trades.update(trade.id, {
+          imageIds: trade.imageIds.filter((id) => id !== imageId),
+          updatedAt: now(),
+        });
+      }
+      await db.images.delete(imageId);
+    });
+  },
+
+  async getBlobUrl(imageId: string): Promise<string | null> {
+    const image = await db.images.get(imageId);
+    if (!image) return null;
+    return URL.createObjectURL(image.blob);
+  },
+
+  async getStorageStats(): Promise<{ imageCount: number; usedBytes: number }> {
+    const images = await db.images.toArray();
+    let usedBytes = 0;
+    for (const img of images) {
+      usedBytes += img.blob.size;
+    }
+    return { imageCount: images.length, usedBytes };
+  },
+};
+
+export const dailyReviewRepo = {
+  async getByDate(date: string): Promise<DailyReview | undefined> {
+    return db.dailyReviews.where('date').equals(date).first();
+  },
+
+  async getAll(): Promise<DailyReview[]> {
+    return db.dailyReviews.orderBy('date').reverse().toArray();
+  },
+
+  async upsert(draft: DailyReviewDraft): Promise<DailyReview> {
+    const existing = await db.dailyReviews.where('date').equals(draft.date).first();
+    const ts = now();
+    if (existing) {
+      const updated: DailyReview = { ...existing, ...draft, updatedAt: ts };
+      await db.dailyReviews.put(updated);
+      return updated;
+    }
+    const created: DailyReview = { ...draft, id: uuid(), createdAt: ts, updatedAt: ts };
+    await db.dailyReviews.add(created);
+    return created;
+  },
+};
+
+async function compressImage(file: File, maxWidth = 1600, quality = 0.82): Promise<Blob> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('仅支持图片文件');
+  }
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const ratio = Math.min(1, maxWidth / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * ratio);
+      canvas.height = Math.round(img.height * ratio);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('无法处理图片'));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('压缩失败'))),
+        'image/jpeg',
+        quality,
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('图片加载失败'));
+    };
+    img.src = url;
+  });
+}

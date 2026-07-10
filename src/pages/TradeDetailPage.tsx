@@ -1,0 +1,189 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ImageUploader } from '@/components/ImageUploader';
+import { Button } from '@/components/ui/Button';
+import { tradeRepo } from '@/services/repository';
+import type { TradeRecord } from '@/types';
+import {
+  EMOTIONAL_TAG_LABELS,
+  JUDGMENT_TAG_LABELS,
+} from '@/types';
+import {
+  formatDateTime,
+  formatPnl,
+  formatPercent,
+  pnlClass,
+  sideLabel,
+} from '@/utils/format';
+
+export function TradeDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const [trade, setTrade] = useState<TradeRecord | null>(null);
+
+  useEffect(() => {
+    if (id) tradeRepo.getById(id).then((t) => setTrade(t ?? null));
+  }, [id]);
+
+  if (!trade) {
+    return (
+      <div className="text-center py-20 text-[var(--color-text-secondary)]">
+        {id ? '加载中…' : '无效链接'}
+      </div>
+    );
+  }
+
+  const handleDelete = async () => {
+    if (!confirm('确定删除这笔交易？截图也会一并删除。')) return;
+    await tradeRepo.remove(trade.id);
+    navigate('/trades');
+  };
+
+  return (
+    <div className="space-y-6 max-w-2xl">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <Link to="/trades" className="text-sm text-[var(--color-muted)] hover:text-[var(--color-accent)]">
+            ← 返回列表
+          </Link>
+          <h1 className="font-display text-2xl font-bold mt-2 font-mono">{trade.symbol}</h1>
+          <div className="flex items-center gap-2 mt-1 text-sm text-[var(--color-text-secondary)]">
+            <span>{trade.exchange}</span>
+            <span>·</span>
+            <span className={trade.side === 'long' ? 'text-profit' : 'text-loss'}>{sideLabel(trade.side)}</span>
+            <span>·</span>
+            <span>{trade.status === 'open' ? '进行中' : '已平仓'}</span>
+          </div>
+        </div>
+        <div className="text-right">
+          <div className={`font-mono text-xl font-semibold ${pnlClass(trade.pnlUsdt)}`}>
+            {formatPnl(trade.pnlUsdt)}
+          </div>
+          {trade.pnlPercent != null && (
+            <div className={`font-mono text-sm ${pnlClass(trade.pnlPercent)}`}>
+              {formatPercent(trade.pnlPercent)}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Section title="时间与价格">
+        <InfoGrid>
+          <Info label="开仓时间" value={formatDateTime(trade.openedAt)} />
+          {trade.closedAt && <Info label="平仓时间" value={formatDateTime(trade.closedAt)} />}
+          <Info label="入场价" value={trade.entryPrice.toString()} mono />
+          {trade.exitPrice != null && <Info label="出场价" value={trade.exitPrice.toString()} mono />}
+          {trade.marginUsdt != null && <Info label="保证金" value={`${trade.marginUsdt} USDT`} mono />}
+          {trade.leverage != null && <Info label="杠杆" value={`${trade.leverage}x`} mono />}
+        </InfoGrid>
+      </Section>
+
+      <Section title="判断条件">
+        {trade.judgmentTags.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-3">
+            {trade.judgmentTags.map((t) => (
+              <span key={t} className="text-xs px-2 py-1 rounded-full bg-[var(--color-tag)] text-[var(--color-text-secondary)]">
+                {JUDGMENT_TAG_LABELS[t]}
+              </span>
+            ))}
+          </div>
+        )}
+        <p className="text-sm text-[var(--color-text-secondary)] whitespace-pre-wrap">
+          {trade.judgmentNote || '未填写'}
+        </p>
+      </Section>
+
+      <Section title="止盈止损">
+        <InfoGrid>
+          <Info label="设置止损" value={trade.hasStopLoss ? '是' : '否'} highlight={!trade.hasStopLoss ? 'warn' : undefined} />
+          {trade.stopLossPrice != null && <Info label="止损价" value={String(trade.stopLossPrice)} mono />}
+          <Info label="设置止盈" value={trade.hasTakeProfit ? '是' : '否'} />
+          {trade.takeProfitPrice != null && <Info label="止盈价" value={String(trade.takeProfitPrice)} mono />}
+          {trade.followedStopLoss != null && (
+            <Info
+              label="遵守止损"
+              value={trade.followedStopLoss ? '是' : '否'}
+              highlight={trade.followedStopLoss ? 'good' : 'bad'}
+            />
+          )}
+        </InfoGrid>
+      </Section>
+
+      <Section title="行为标记">
+        <InfoGrid>
+          <Info label="计划内交易" value={trade.isPlanned ? '是' : '否'} highlight={trade.isPlanned ? 'good' : 'warn'} />
+          <Info label="情绪做单" value={trade.isEmotional ? '是' : '否'} highlight={trade.isEmotional ? 'bad' : 'good'} />
+          {trade.emotionalTags.length > 0 && (
+            <div className="col-span-full">
+              <span className="text-xs text-[var(--color-muted)]">情绪类型：</span>
+              <span className="text-sm ml-2">
+                {trade.emotionalTags.map((t) => EMOTIONAL_TAG_LABELS[t]).join('、')}
+              </span>
+            </div>
+          )}
+          {trade.selfScore != null && (
+            <Info label="自评" value={`${trade.selfScore} / 5`} mono />
+          )}
+        </InfoGrid>
+      </Section>
+
+      {trade.reviewNote && (
+        <Section title="复盘笔记">
+          <p className="text-sm text-[var(--color-text-secondary)] whitespace-pre-wrap">{trade.reviewNote}</p>
+        </Section>
+      )}
+
+      <Section title="截图">
+        <ImageUploader tradeId={trade.id} />
+      </Section>
+
+      <div className="flex gap-3 pt-4 border-t border-[var(--color-border-subtle)]">
+        <Link to={`/trades/${trade.id}/edit`} className="flex-1">
+          <Button variant="secondary" className="w-full">编辑</Button>
+        </Link>
+        <Button variant="danger" onClick={handleDelete}>删除</Button>
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="glass-card p-5 space-y-3">
+      <h2 className="text-sm font-semibold text-[var(--color-text-secondary)]">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+function InfoGrid({ children }: { children: React.ReactNode }) {
+  return <div className="grid grid-cols-2 gap-3">{children}</div>;
+}
+
+function Info({
+  label,
+  value,
+  mono,
+  highlight,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  highlight?: 'good' | 'bad' | 'warn';
+}) {
+  const color =
+    highlight === 'good'
+      ? 'text-profit'
+      : highlight === 'bad'
+        ? 'text-loss'
+        : highlight === 'warn'
+          ? 'text-orange-400'
+          : 'text-[var(--color-text)]';
+
+  return (
+    <div>
+      <div className="text-xs text-[var(--color-muted)]">{label}</div>
+      <div className={`text-sm mt-0.5 ${mono ? 'font-mono' : ''} ${color}`}>{value}</div>
+    </div>
+  );
+}
