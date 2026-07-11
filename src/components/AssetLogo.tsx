@@ -30,8 +30,8 @@ function LetterFallback({
   return (
     <span
       ref={hostRef}
-      className={`inline-flex items-center justify-center rounded-full bg-[var(--color-bg-hover)] text-[var(--color-muted)] font-mono font-semibold shrink-0 ${className}`}
-      style={{ width: size, height: size, fontSize: size * 0.38 }}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-bg-hover)] text-[var(--color-muted)] font-mono font-semibold ${className}`}
+      style={{ width: size, height: size, minWidth: size, minHeight: size, fontSize: size * 0.38 }}
     >
       {(base || symbol || '?').slice(0, 3)}
     </span>
@@ -89,18 +89,21 @@ export function AssetLogo({
   }
 
   return (
-    <img
-      src={src}
-      alt={base || symbol}
-      width={size}
-      height={size}
-      referrerPolicy="no-referrer"
-      className={`rounded-full object-cover bg-[var(--color-bg-hover)] shrink-0 ${className}`}
-      loading="lazy"
-      decoding="async"
-      onError={(e) => {
-        (e.target as HTMLImageElement).style.display = 'none';
-      }}
-    />
+    <span
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-bg-hover)] ${className}`}
+      style={{ width: size, height: size, minWidth: size, minHeight: size }}
+    >
+      <img
+        src={src}
+        alt={base || symbol}
+        referrerPolicy="no-referrer"
+        className="h-full w-full object-cover object-center"
+        loading="lazy"
+        decoding="async"
+        onError={(e) => {
+          (e.target as HTMLImageElement).style.display = 'none';
+        }}
+      />
+    </span>
   );
 }
