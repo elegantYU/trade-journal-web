@@ -1,11 +1,11 @@
-import type { JudgmentTag, TradeRecord } from '@/types';
-import { JUDGMENT_TAG_LABELS } from '@/types';
+import type { TradeRecord } from '@/types';
+import { buildJudgmentLabelMap } from '@/utils/customJudgmentTags';
 import { getTradeDisplayTime } from '@/utils/format';
 
 export type StatsPeriod = 7 | 30 | 0;
 
 export interface TagStats {
-  tag: JudgmentTag;
+  tag: string;
   label: string;
   count: number;
   wins: number;
@@ -62,16 +62,17 @@ export function computePeriodStats(trades: TradeRecord[], days: StatsPeriod): Pe
   const reviewed = closed.filter((t) => t.selfScore != null || t.reviewNote.trim());
   const totalPnl = closed.reduce((s, t) => s + (t.pnlUsdt ?? 0), 0);
 
-  const tagMap = new Map<JudgmentTag, TagStats>();
+  const labelMap = buildJudgmentLabelMap();
+  const tagMap = new Map<string, TagStats>();
 
   for (const t of closed) {
-    const tags = t.judgmentTags.length ? t.judgmentTags : (['other'] as JudgmentTag[]);
+    const tags = t.judgmentTags.length ? t.judgmentTags : ['other'];
     for (const tag of tags) {
       let stat = tagMap.get(tag);
       if (!stat) {
         stat = {
           tag,
-          label: JUDGMENT_TAG_LABELS[tag],
+          label: labelMap[tag] ?? tag,
           count: 0,
           wins: 0,
           losses: 0,

@@ -60,6 +60,21 @@ export const tradeRepo = {
       await db.trades.delete(id);
     });
   },
+
+  async removeJudgmentTag(tagId: string): Promise<void> {
+    const all = await db.trades.toArray();
+    const affected = all.filter((t) => t.judgmentTags.includes(tagId));
+    if (!affected.length) return;
+
+    await db.transaction('rw', db.trades, async () => {
+      for (const t of affected) {
+        await db.trades.update(t.id, {
+          judgmentTags: t.judgmentTags.filter((x) => x !== tagId),
+          updatedAt: now(),
+        });
+      }
+    });
+  },
 };
 
 export const imageRepo = {

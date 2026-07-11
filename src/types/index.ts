@@ -42,8 +42,8 @@ export interface TradeRecord {
   pnlUsdt?: number;
   pnlPercent?: number;
 
-  /** 判断条件：结构化标签 */
-  judgmentTags: JudgmentTag[];
+  /** 判断条件：结构化标签（内置 + 自定义 custom_ 前缀） */
+  judgmentTags: string[];
   /** 判断条件：文字说明（为什么做这单） */
   judgmentNote: string;
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { v4 as uuid } from 'uuid';
 import { ImageUploader } from '@/components/ImageUploader';
+import { JudgmentTagSelect } from '@/components/JudgmentTagSelect';
 import { PnlReferenceHint } from '@/components/PnlReferenceHint';
 import { SymbolCombobox } from '@/components/SymbolCombobox';
 import { Button } from '@/components/ui/Button';
@@ -13,9 +14,7 @@ import { tradeRepo } from '@/services/repository';
 import {
   EMOTIONAL_TAG_LABELS,
   EXCHANGE_OPTIONS,
-  JUDGMENT_TAG_LABELS,
   type EmotionalTag,
-  type JudgmentTag,
   type MarginUnit,
   type TradeStatus,
 } from '@/types';
@@ -113,10 +112,6 @@ export function TradeFormPage() {
       set('closedAt', Date.now());
     }
   };
-
-  const judgmentOptions = (Object.entries(JUDGMENT_TAG_LABELS) as [JudgmentTag, string][]).map(
-    ([value, label]) => ({ value, label }),
-  );
 
   const emotionalOptions = (Object.entries(EMOTIONAL_TAG_LABELS) as [EmotionalTag, string][])
     .filter(([v]) => v !== 'none')
@@ -344,8 +339,7 @@ export function TradeFormPage() {
 
         <FormSection title="判断条件" step="02">
           <Field label="入场理由标签">
-            <TagSelect
-              options={judgmentOptions}
+            <JudgmentTagSelect
               selected={form.judgmentTags}
               onChange={(v) => set('judgmentTags', v)}
             />

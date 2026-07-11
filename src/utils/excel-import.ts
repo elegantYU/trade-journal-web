@@ -2,24 +2,24 @@ import * as XLSX from 'xlsx';
 import { v4 as uuid } from 'uuid';
 import {
   EMOTIONAL_TAG_LABELS,
-  JUDGMENT_TAG_LABELS,
   RULE_FOLLOWED_LABELS,
   type DailyReview,
   type EmotionalTag,
-  type JudgmentTag,
   type MarginUnit,
   type RuleFollowed,
   type TradeRecord,
   type TradeSide,
   type TradeStatus,
 } from '@/types';
+import { buildJudgmentLabelMap } from '@/utils/customJudgmentTags';
 
 export const TRADE_SHEET_NAME = '交易记录';
 export const REVIEW_SHEET_NAME = '日复盘';
 
-const JUDGMENT_LABEL_TO_KEY = Object.fromEntries(
-  Object.entries(JUDGMENT_TAG_LABELS).map(([k, v]) => [v, k]),
-) as Record<string, JudgmentTag>;
+function buildJudgmentLabelToKey(): Record<string, string> {
+  const map = buildJudgmentLabelMap();
+  return Object.fromEntries(Object.entries(map).map(([k, v]) => [v, k]));
+}
 
 const EMOTIONAL_LABEL_TO_KEY = Object.fromEntries(
   Object.entries(EMOTIONAL_TAG_LABELS).map(([k, v]) => [v, k]),
@@ -76,13 +76,22 @@ function parseOptionalBool(v: unknown): boolean | undefined {
   return s === '是';
 }
 
-function parseTags(v: unknown, map: Record<string, JudgmentTag | EmotionalTag>): (JudgmentTag | EmotionalTag)[] {
+function parseStringTags(v: unknown, map: Record<string, string>): string[] {
   const s = cellStr(v);
   if (!s) return [];
   return s
     .split(/[、,，]/)
     .map((label) => map[label.trim()])
-    .filter(Boolean) as (JudgmentTag | EmotionalTag)[];
+    .filter(Boolean);
+}
+
+function parseTags(v: unknown, map: Record<string, EmotionalTag>): EmotionalTag[] {
+  const s = cellStr(v);
+  if (!s) return [];
+  return s
+    .split(/[、,，]/)
+    .map((label) => map[label.trim()])
+    .filter(Boolean);
 }
 
 function parseSide(v: unknown): TradeSide {
@@ -146,7 +155,7 @@ function parseTradeRow(row: Record<string, unknown>): TradeRecord | null {
     leverage: cellNum(row['杠杆']) != null ? Math.round(cellNum(row['杠杆'])!) : undefined,
     pnlUsdt: cellNum(row['盈亏(USDT)']),
     pnlPercent: cellNum(row['盈亏(%)']),
-    judgmentTags: parseTags(row['判断标签'], JUDGMENT_LABEL_TO_KEY) as JudgmentTag[],
+    judgmentTags: parseStringTags(row['判断标签'], buildJudgmentLabelToKey()),
     judgmentNote: cellStr(row['判断说明']),
     hasStopLoss: parseBool(row['设置止损']),
     stopLossPrice: cellNum(row['止损价']),
@@ -155,7 +164,7 @@ function parseTradeRow(row: Record<string, unknown>): TradeRecord | null {
     followedStopLoss: parseOptionalBool(row['遵守止损']),
     isPlanned: parseBool(row['计划内']),
     isEmotional: parseBool(row['情绪单']),
-    emotionalTags: parseTags(row['情绪类型'], EMOTIONAL_LABEL_TO_KEY) as EmotionalTag[],
+    emotionalTags: parseTags(row['情绪类型'], EMOTIONAL_LABEL_TO_KEY),
     selfScore: cellNum(row['自评(1-5)']),
     reviewNote: cellStr(row['复盘笔记']),
     imageIds: [],

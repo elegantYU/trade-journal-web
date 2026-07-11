@@ -1,12 +1,12 @@
 import * as XLSX from 'xlsx';
 import {
   EMOTIONAL_TAG_LABELS,
-  JUDGMENT_TAG_LABELS,
   MARGIN_UNIT_LABELS,
   RULE_FOLLOWED_LABELS,
   type DailyReview,
   type TradeRecord,
 } from '@/types';
+import { buildJudgmentLabelMap } from '@/utils/customJudgmentTags';
 import { formatDateTime, sideLabel } from '@/utils/format';
 
 function dateStamp(): string {
@@ -22,6 +22,11 @@ function boolLabel(v: boolean | undefined): string {
 
 function tagsToLabels<T extends string>(tags: T[], labels: Record<T, string>): string {
   return tags.map((t) => labels[t]).join('、');
+}
+
+function judgmentTagsToLabels(tags: string[]): string {
+  const map = buildJudgmentLabelMap();
+  return tags.map((t) => map[t] ?? t).join('、');
 }
 
 function tradeRows(trades: TradeRecord[]): (string | number)[][] {
@@ -72,7 +77,7 @@ function tradeRows(trades: TradeRecord[]): (string | number)[][] {
     t.leverage ?? '',
     t.pnlUsdt ?? '',
     t.pnlPercent ?? '',
-    tagsToLabels(t.judgmentTags, JUDGMENT_TAG_LABELS),
+    judgmentTagsToLabels(t.judgmentTags),
     t.judgmentNote,
     boolLabel(t.hasStopLoss),
     t.stopLossPrice ?? '',

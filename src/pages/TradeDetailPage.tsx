@@ -6,8 +6,8 @@ import { tradeRepo } from '@/services/repository';
 import type { TradeRecord } from '@/types';
 import {
   EMOTIONAL_TAG_LABELS,
-  JUDGMENT_TAG_LABELS,
 } from '@/types';
+import { getJudgmentTagLabel } from '@/utils/customJudgmentTags';
 import {
   formatDateTime,
   formatPnl,
@@ -103,7 +103,7 @@ export function TradeDetailPage() {
           <div className="flex flex-wrap gap-2 mb-3">
             {trade.judgmentTags.map((t) => (
               <span key={t} className="text-xs px-2 py-1 rounded-full bg-[var(--color-tag)] text-[var(--color-text-secondary)]">
-                {JUDGMENT_TAG_LABELS[t]}
+                {getJudgmentTagLabel(t)}
               </span>
             ))}
           </div>
