@@ -7,7 +7,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={switchTheme}
-      className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg-hover)] transition-colors"
+      className="interactive flex h-8 w-8 items-center justify-center rounded-xl text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg-hover)] transition-colors"
       title={theme === 'dark' ? '切换为浅色' : '切换为深色'}
       aria-label={theme === 'dark' ? '切换为浅色模式' : '切换为深色模式'}
     >

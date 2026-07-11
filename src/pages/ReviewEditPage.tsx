@@ -1,29 +1,37 @@
 import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 import { TradeCard } from '@/components/TradeCard';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, ScorePicker, Textarea } from '@/components/ui/Form';
 import { dailyReviewRepo, tradeRepo } from '@/services/repository';
-import type { DailyReview, TradeRecord } from '@/types';
+import type { TradeRecord } from '@/types';
 import { computeStats, emptyDailyReview, todayKey } from '@/utils/format';
 
-export function DailyReviewPage() {
-  const [selectedDate, setSelectedDate] = useState(todayKey());
-  const [form, setForm] = useState(emptyDailyReview(todayKey()));
+export function ReviewEditPage() {
+  const { date: dateParam } = useParams<{ date: string }>();
+  const navigate = useNavigate();
+  const selectedDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : todayKey();
+
+  const [form, setForm] = useState(emptyDailyReview(selectedDate));
   const [trades, setTrades] = useState<TradeRecord[]>([]);
-  const [pastReviews, setPastReviews] = useState<DailyReview[]>([]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    dailyReviewRepo.getAll().then(setPastReviews);
-  }, []);
+    if (dateParam && !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      navigate(`/review/${todayKey()}`, { replace: true });
+    }
+  }, [dateParam, navigate]);
 
   useEffect(() => {
+    setLoaded(false);
     dailyReviewRepo.getByDate(selectedDate).then((r) => {
       setForm(r ? stripMeta(r) : emptyDailyReview(selectedDate));
       setSaved(Boolean(r));
+      setLoaded(true);
     });
     tradeRepo.getByDate(selectedDate).then(setTrades);
   }, [selectedDate]);
@@ -36,38 +44,41 @@ export function DailyReviewPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await dailyReviewRepo.upsert(form);
+      await dailyReviewRepo.upsert({ ...form, date: selectedDate });
       setSaved(true);
-      const all = await dailyReviewRepo.getAll();
-      setPastReviews(all);
     } finally {
       setSaving(false);
     }
   };
 
+  if (!loaded) {
+    return <div className="py-20 text-center text-[var(--color-muted)]">加载中…</div>;
+  }
+
   const dayStats = computeStats(trades);
   const dateLabel = format(parseISO(selectedDate), 'M月d日 EEEE', { locale: zhCN });
+  const isToday = selectedDate === todayKey();
 
   return (
-    <div className="space-y-6 max-w-2xl">
+    <div className="page-container space-y-6 max-w-2xl">
       <div>
-        <h1 className="font-display text-2xl font-bold">日复盘</h1>
-        <p className="text-sm text-[var(--color-text-secondary)] mt-1">
-          睡前 5 分钟，总结今天的行为与教训
-        </p>
+        <Link to="/review" className="interactive text-sm text-[var(--color-muted)] hover:text-[var(--color-accent)]">
+          ← 复盘列表
+        </Link>
+        <h1 className="page-title mt-2">{isToday ? '今日复盘' : '编辑日复盘'}</h1>
+        <p className="page-subtitle mt-1">{dateLabel}</p>
       </div>
 
       <Field label="选择日期">
         <Input
           type="date"
           value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
+          onChange={(e) => navigate(`/review/${e.target.value}`)}
         />
       </Field>
 
       <div className="glass-card p-5">
-        <h2 className="font-display font-semibold mb-1">{dateLabel}</h2>
-        <div className="grid grid-cols-3 gap-4 mt-4">
+        <div className="grid grid-cols-3 gap-4">
           <MiniStat label="交易笔数" value={String(trades.length)} />
           <MiniStat
             label="当日盈亏"
@@ -101,7 +112,7 @@ export function DailyReviewPage() {
         className="space-y-5"
       >
         <div className="glass-card p-5 sm:p-6 space-y-5">
-          <h3 className="font-display font-semibold">日复盘笔记</h3>
+          <h3 className="font-display font-semibold">复盘笔记</h3>
 
           <Field label="今日总结" hint="今天整体感觉如何？做了什么？">
             <Textarea
@@ -149,42 +160,17 @@ export function DailyReviewPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 pb-2">
           <Button type="submit" disabled={saving}>
             {saving ? '保存中…' : saved ? '已保存 ✓' : '保存日复盘'}
           </Button>
+          <Link to="/review">
+            <Button type="button" variant="ghost">
+              返回列表
+            </Button>
+          </Link>
         </div>
       </form>
-
-      {pastReviews.length > 0 && (
-        <section className="pt-6 border-t border-[var(--color-border-subtle)]">
-          <h3 className="text-sm font-semibold text-[var(--color-text-secondary)] mb-3">历史复盘</h3>
-          <div className="space-y-2">
-            {pastReviews.slice(0, 10).map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setSelectedDate(r.date)}
-                className={`w-full text-left glass-card p-3 hover:border-[var(--color-accent)]/30 transition-colors ${
-                  r.date === selectedDate ? 'border-[var(--color-accent)]/40' : ''
-                }`}
-              >
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-medium">{r.date}</span>
-                  <span className="text-xs text-[var(--color-muted)]">
-                    纪律 {r.disciplineScore}/5 · 情绪 {r.mood}/5
-                  </span>
-                </div>
-                {r.tomorrowRule && (
-                  <p className="text-xs text-[var(--color-text-secondary)] mt-1 line-clamp-1">
-                    明日规则：{r.tomorrowRule}
-                  </p>
-                )}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }
@@ -201,7 +187,14 @@ function MiniStat({ label, value, unit }: { label: string; value: string; unit?:
   );
 }
 
-function stripMeta(r: DailyReview) {
-  const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = r;
-  return rest;
+function stripMeta(r: { date: string; summary: string; highlight: string; mistake: string; tomorrowRule: string; mood: number; disciplineScore: number }) {
+  return {
+    date: r.date,
+    summary: r.summary,
+    highlight: r.highlight,
+    mistake: r.mistake,
+    tomorrowRule: r.tomorrowRule,
+    mood: r.mood,
+    disciplineScore: r.disciplineScore,
+  };
 }

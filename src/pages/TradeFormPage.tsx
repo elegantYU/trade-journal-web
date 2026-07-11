@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { v4 as uuid } from 'uuid';
 import { ImageUploader } from '@/components/ImageUploader';
+import { SymbolCombobox } from '@/components/SymbolCombobox';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, ScorePicker, Select, TagSelect, Textarea, Toggle } from '@/components/ui/Form';
+import { LeverageInput } from '@/components/ui/LeverageInput';
+import { TileRadioGroup } from '@/components/ui/TileRadio';
+import { useAssetLogos } from '@/hooks/useAssetLogos';
 import { tradeRepo } from '@/services/repository';
 import {
   EMOTIONAL_TAG_LABELS,
@@ -10,10 +15,12 @@ import {
   JUDGMENT_TAG_LABELS,
   type EmotionalTag,
   type JudgmentTag,
-  type TradeSide,
+  type MarginUnit,
   type TradeStatus,
 } from '@/types';
 import { emptyTradeDraft } from '@/utils/format';
+import { computeAutoPnl, formatMarginLabel } from '@/utils/trade-calc';
+import { loadLastFormPreferences, saveLastFormPreferences } from '@/utils/userPreferences';
 
 function toLocalDatetime(ts: number): string {
   const d = new Date(ts);
@@ -29,25 +36,108 @@ export function TradeFormPage() {
   const { id } = useParams<{ id: string }>();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
+  const { symbols, logoMap, loading: symbolsLoading } = useAssetLogos();
+
+  const draftId = useMemo(() => uuid(), []);
+  const tradeId = id ?? draftId;
 
   const [form, setForm] = useState(emptyTradeDraft());
-  const [savedId, setSavedId] = useState<string | null>(id ?? null);
+  const [wasClosed, setWasClosed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [prefsLoaded, setPrefsLoaded] = useState(isEdit);
+  const [pnlManual, setPnlManual] = useState(false);
+  const autoPnlRef = useRef<{ pnlUsdt?: number; pnlPercent?: number }>({});
 
   useEffect(() => {
     if (id) {
       tradeRepo.getById(id).then((t) => {
         if (t) {
           const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = t;
-          setForm(rest);
-          setSavedId(t.id);
+          const draft = { ...rest };
+          const legacy = draft as typeof draft & { marginUsdt?: number };
+          if (draft.marginAmount == null && legacy.marginUsdt != null) {
+            draft.marginAmount = legacy.marginUsdt;
+          }
+          if (!draft.marginUnit) draft.marginUnit = 'usdt';
+          setForm(draft);
+          setWasClosed(t.status === 'closed');
+          setPrefsLoaded(true);
         }
       });
+      return;
     }
+
+    const prefs = loadLastFormPreferences();
+    setForm((prev) => ({
+      ...prev,
+      exchange: prefs.exchange ?? prev.exchange,
+      symbol: prefs.symbol ?? prev.symbol,
+      marginAmount: prefs.marginAmount ?? prev.marginAmount,
+      marginUnit: prefs.marginUnit ?? prev.marginUnit ?? 'usdt',
+      leverage: prefs.leverage ?? prev.leverage,
+    }));
+    setPrefsLoaded(true);
   }, [id]);
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const autoPnl = useMemo(
+    () =>
+      computeAutoPnl({
+        side: form.side,
+        entryPrice: form.entryPrice,
+        exitPrice: form.exitPrice,
+        quantity: form.quantity,
+        marginAmount: form.marginAmount,
+        marginUnit: form.marginUnit,
+        leverage: form.leverage,
+        symbol: form.symbol,
+      }),
+    [
+      form.side,
+      form.entryPrice,
+      form.exitPrice,
+      form.quantity,
+      form.marginAmount,
+      form.marginUnit,
+      form.leverage,
+      form.symbol,
+    ],
+  );
+
+  useEffect(() => {
+    autoPnlRef.current = autoPnl;
+    if (pnlManual || form.status !== 'closed') return;
+    if (autoPnl.pnlUsdt == null && autoPnl.pnlPercent == null) return;
+    setForm((prev) => ({
+      ...prev,
+      pnlUsdt: autoPnl.pnlUsdt,
+      pnlPercent: autoPnl.pnlPercent,
+    }));
+  }, [autoPnl, pnlManual, form.status]);
+
+  const handlePnlChange = (key: 'pnlUsdt' | 'pnlPercent', value: number | undefined) => {
+    setPnlManual(true);
+    set(key, value);
+  };
+
+  const resetAutoPnl = () => {
+    setPnlManual(false);
+    setForm((prev) => ({
+      ...prev,
+      pnlUsdt: autoPnlRef.current.pnlUsdt,
+      pnlPercent: autoPnlRef.current.pnlPercent,
+    }));
+  };
+
+  const handleStatusChange = (status: TradeStatus) => {
+    if (wasClosed) return;
+    set('status', status);
+    if (status === 'closed' && !form.closedAt) {
+      set('closedAt', Date.now());
+    }
   };
 
   const judgmentOptions = (Object.entries(JUDGMENT_TAG_LABELS) as [JudgmentTag, string][]).map(
@@ -58,98 +148,123 @@ export function TradeFormPage() {
     .filter(([v]) => v !== 'none')
     .map(([value, label]) => ({ value, label }));
 
+  const persistPrefs = () => {
+    saveLastFormPreferences({
+      exchange: form.exchange,
+      symbol: form.symbol,
+      marginAmount: form.marginAmount,
+      marginUnit: form.marginUnit,
+      leverage: form.leverage,
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.symbol.trim()) {
-      alert('请填写交易对');
+      alert('请选择或填写交易对');
       return;
     }
 
     setSaving(true);
     try {
+      persistPrefs();
+      const payload = {
+        ...form,
+        closedAt: form.status === 'closed' ? (form.closedAt ?? Date.now()) : undefined,
+      };
+
       if (isEdit && id) {
-        await tradeRepo.update(id, form);
+        await tradeRepo.update(id, payload);
         navigate(`/trades/${id}`);
-      } else if (savedId) {
-        await tradeRepo.update(savedId, form);
-        navigate(`/trades/${savedId}`);
       } else {
-        const created = await tradeRepo.create(form);
-        setSavedId(created.id);
-        navigate(`/trades/${created.id}`);
+        await tradeRepo.create(payload, tradeId);
+        navigate(`/trades/${tradeId}`);
       }
     } finally {
       setSaving(false);
     }
   };
 
-  const handleSaveDraft = async () => {
-    if (!form.symbol.trim()) {
-      alert('请至少填写交易对');
-      return;
-    }
-    setSaving(true);
-    try {
-      if (savedId) {
-        await tradeRepo.update(savedId, form);
-      } else {
-        const created = await tradeRepo.create(form);
-        setSavedId(created.id);
-      }
-      alert('已保存，可以继续上传截图');
-    } finally {
-      setSaving(false);
-    }
-  };
+  if (!prefsLoaded) {
+    return <div className="py-20 text-center text-[var(--color-muted)]">加载中…</div>;
+  }
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="page-container max-w-2xl space-y-6">
       <div>
-        <Link to={isEdit ? `/trades/${id}` : '/trades'} className="text-sm text-[var(--color-muted)] hover:text-[var(--color-accent)]">
+        <Link
+          to={isEdit ? `/trades/${id}` : '/trades'}
+          className="interactive text-sm text-[var(--color-muted)] hover:text-[var(--color-accent)]"
+        >
           ← 返回
         </Link>
-        <h1 className="font-display text-2xl font-bold mt-2">{isEdit ? '编辑交易' : '记录新交易'}</h1>
-        <p className="text-sm text-[var(--color-text-secondary)] mt-1">
-          平仓后 5 分钟内填写，记忆最清晰
+        <h1 className="page-title mt-2">
+          {isEdit ? (wasClosed ? '编辑复盘' : '继续复盘') : '记录新交易'}
+        </h1>
+        <p className="page-subtitle mt-1">
+          {form.status === 'open'
+            ? '进行中订单可填写部分复盘，平仓后切换为「已平仓」'
+            : '平仓后尽快填写，保持判断清晰'}
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-5">
         <FormSection title="订单信息" step="01">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="交易所">
               <Select value={form.exchange} onChange={(e) => set('exchange', e.target.value)}>
                 {EXCHANGE_OPTIONS.map((ex) => (
-                  <option key={ex} value={ex}>{ex}</option>
+                  <option key={ex} value={ex}>
+                    {ex}
+                  </option>
                 ))}
               </Select>
             </Field>
-            <Field label="交易对" hint="如 BTCUSDT">
-              <Input
-                value={form.symbol}
-                onChange={(e) => set('symbol', e.target.value.toUpperCase())}
-                placeholder="BTCUSDT"
-                required
-              />
-            </Field>
-            <Field label="方向">
-              <Select
+
+            <div className="sm:col-span-2">
+              <Field label="交易对" hint="支持模糊搜索，也可手动输入">
+                <SymbolCombobox
+                  value={form.symbol}
+                  onChange={(v) => set('symbol', v)}
+                  symbols={symbols}
+                  logoMap={logoMap}
+                  loading={symbolsLoading}
+                />
+              </Field>
+            </div>
+
+            <div className="sm:col-span-2">
+              <TileRadioGroup
+                label="方向"
                 value={form.side}
-                onChange={(e) => set('side', e.target.value as TradeSide)}
-              >
-                <option value="long">做多</option>
-                <option value="short">做空</option>
-              </Select>
-            </Field>
-            <Field label="状态">
-              <Select
-                value={form.status}
-                onChange={(e) => set('status', e.target.value as TradeStatus)}
-              >
-                <option value="closed">已平仓</option>
-                <option value="open">进行中</option>
-              </Select>
-            </Field>
+                onChange={(v) => set('side', v)}
+                options={[
+                  { value: 'long', label: '做多', description: '看涨', tone: 'long' },
+                  { value: 'short', label: '做空', description: '看跌', tone: 'short' },
+                ]}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              {wasClosed ? (
+                <Field label="状态" hint="已平仓订单不可改回进行中">
+                  <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-hover)] px-4 py-3 text-sm font-medium text-[var(--color-text-secondary)]">
+                    已平仓
+                  </div>
+                </Field>
+              ) : (
+                <TileRadioGroup
+                  label="状态"
+                  value={form.status}
+                  onChange={(v) => handleStatusChange(v as TradeStatus)}
+                  options={[
+                    { value: 'open', label: '进行中', description: '持仓尚未结束' },
+                    { value: 'closed', label: '已平仓', description: '完成复盘' },
+                  ]}
+                />
+              )}
+            </div>
+
             <Field label="开仓时间">
               <Input
                 type="datetime-local"
@@ -157,15 +272,17 @@ export function TradeFormPage() {
                 onChange={(e) => set('openedAt', fromLocalDatetime(e.target.value))}
               />
             </Field>
+
             {form.status === 'closed' && (
               <Field label="平仓时间">
                 <Input
                   type="datetime-local"
-                  value={form.closedAt ? toLocalDatetime(form.closedAt) : ''}
+                  value={form.closedAt ? toLocalDatetime(form.closedAt) : toLocalDatetime(Date.now())}
                   onChange={(e) => set('closedAt', fromLocalDatetime(e.target.value))}
                 />
               </Field>
             )}
+
             <Field label="入场价">
               <Input
                 type="number"
@@ -174,45 +291,82 @@ export function TradeFormPage() {
                 onChange={(e) => set('entryPrice', parseFloat(e.target.value) || 0)}
               />
             </Field>
+
             {form.status === 'closed' && (
               <Field label="出场价">
                 <Input
                   type="number"
                   step="any"
                   value={form.exitPrice ?? ''}
-                  onChange={(e) => set('exitPrice', e.target.value ? parseFloat(e.target.value) : undefined)}
+                  onChange={(e) =>
+                    set('exitPrice', e.target.value ? parseFloat(e.target.value) : undefined)
+                  }
                 />
               </Field>
             )}
-            <Field label="保证金 (USDT)">
+
+            <div className="sm:col-span-2">
+              <TileRadioGroup
+                label="保证金单位"
+                value={form.marginUnit ?? 'usdt'}
+                onChange={(v) => set('marginUnit', v as MarginUnit)}
+                options={[
+                  { value: 'usdt', label: 'USDT', description: '按保证金金额' },
+                  {
+                    value: 'coin',
+                    label: '币种',
+                    description: form.symbol ? `如 ${form.symbol.replace(/USDT$/i, '')} 数量` : '按币数量',
+                  },
+                ]}
+              />
+            </div>
+
+            <Field label={formatMarginLabel(form.symbol, form.marginUnit ?? 'usdt')}>
               <Input
                 type="number"
                 step="any"
-                value={form.marginUsdt ?? ''}
-                onChange={(e) => set('marginUsdt', e.target.value ? parseFloat(e.target.value) : undefined)}
+                value={form.marginAmount ?? ''}
+                onChange={(e) =>
+                  set('marginAmount', e.target.value ? parseFloat(e.target.value) : undefined)
+                }
+                placeholder={form.marginUnit === 'coin' ? '例：40' : '例：100'}
               />
             </Field>
-            <Field label="杠杆">
-              <Input
-                type="number"
-                value={form.leverage ?? ''}
-                onChange={(e) => set('leverage', e.target.value ? parseInt(e.target.value, 10) : undefined)}
-              />
+
+            <Field label="杠杆" hint="可输入或拖动滑块，最高 200 倍">
+              <LeverageInput value={form.leverage} onChange={(v) => set('leverage', v)} />
             </Field>
-            <Field label="盈亏 (USDT)">
-              <Input
-                type="number"
-                step="any"
-                value={form.pnlUsdt ?? ''}
-                onChange={(e) => set('pnlUsdt', e.target.value ? parseFloat(e.target.value) : undefined)}
-              />
+
+            <Field
+              label="盈亏 (USDT)"
+              hint={pnlManual ? '已手动修改，可恢复自动计算' : '根据价格与仓位自动推算'}
+            >
+              <div className="flex gap-2">
+                <Input
+                  type="number"
+                  step="any"
+                  className="flex-1"
+                  value={form.pnlUsdt ?? ''}
+                  onChange={(e) =>
+                    handlePnlChange('pnlUsdt', e.target.value ? parseFloat(e.target.value) : undefined)
+                  }
+                />
+                {pnlManual && (
+                  <Button type="button" variant="ghost" className="shrink-0 text-xs" onClick={resetAutoPnl}>
+                    自动
+                  </Button>
+                )}
+              </div>
             </Field>
+
             <Field label="盈亏 (%)">
               <Input
                 type="number"
                 step="any"
                 value={form.pnlPercent ?? ''}
-                onChange={(e) => set('pnlPercent', e.target.value ? parseFloat(e.target.value) : undefined)}
+                onChange={(e) =>
+                  handlePnlChange('pnlPercent', e.target.value ? parseFloat(e.target.value) : undefined)
+                }
               />
             </Field>
           </div>
@@ -226,29 +380,27 @@ export function TradeFormPage() {
               onChange={(v) => set('judgmentTags', v)}
             />
           </Field>
-          <Field label="为什么做这单？" hint="写下你的判断逻辑，事后对照是否站得住脚">
+          <Field label="为什么做这单？" hint="写下判断逻辑，事后对照是否站得住脚">
             <Textarea
               value={form.judgmentNote}
               onChange={(e) => set('judgmentNote', e.target.value)}
-              placeholder="例：4H 支撑反弹，RSI 超卖，计划止损放在 94200 下方…"
+              placeholder="例：4H 支撑反弹，计划止损放在关键位下方…"
             />
           </Field>
         </FormSection>
 
         <FormSection title="止盈止损" step="03">
           <div className="space-y-3">
-            <Toggle
-              checked={form.hasStopLoss}
-              onChange={(v) => set('hasStopLoss', v)}
-              label="设置了止损"
-            />
+            <Toggle checked={form.hasStopLoss} onChange={(v) => set('hasStopLoss', v)} label="设置了止损" />
             {form.hasStopLoss && (
               <Field label="止损价格">
                 <Input
                   type="number"
                   step="any"
                   value={form.stopLossPrice ?? ''}
-                  onChange={(e) => set('stopLossPrice', e.target.value ? parseFloat(e.target.value) : undefined)}
+                  onChange={(e) =>
+                    set('stopLossPrice', e.target.value ? parseFloat(e.target.value) : undefined)
+                  }
                 />
               </Field>
             )}
@@ -263,7 +415,9 @@ export function TradeFormPage() {
                   type="number"
                   step="any"
                   value={form.takeProfitPrice ?? ''}
-                  onChange={(e) => set('takeProfitPrice', e.target.value ? parseFloat(e.target.value) : undefined)}
+                  onChange={(e) =>
+                    set('takeProfitPrice', e.target.value ? parseFloat(e.target.value) : undefined)
+                  }
                 />
               </Field>
             )}
@@ -316,31 +470,20 @@ export function TradeFormPage() {
           </div>
         </FormSection>
 
-        {(savedId || isEdit) && (
-          <FormSection title="截图" step="05">
-            <ImageUploader tradeId={savedId ?? id!} />
-          </FormSection>
-        )}
+        <FormSection title="截图" step="05">
+          <ImageUploader tradeId={tradeId} />
+        </FormSection>
 
-        <div className="flex flex-wrap gap-3 pt-2">
+        <div className="flex flex-wrap gap-3 pt-2 pb-2">
           <Button type="submit" disabled={saving}>
             {saving ? '保存中…' : '保存并完成'}
           </Button>
-          {!isEdit && !savedId && (
-            <Button type="button" variant="secondary" onClick={handleSaveDraft} disabled={saving}>
-              先保存再贴图
-            </Button>
-          )}
           <Link to="/trades">
-            <Button type="button" variant="ghost">取消</Button>
+            <Button type="button" variant="ghost">
+              取消
+            </Button>
           </Link>
         </div>
-
-        {!savedId && !isEdit && (
-          <p className="text-xs text-[var(--color-muted)]">
-            提示：点击「先保存再贴图」后可上传 K 线、订单截图
-          </p>
-        )}
       </form>
     </div>
   );
@@ -359,9 +502,9 @@ function FormSection({
     <section className="glass-card p-5 sm:p-6 space-y-4">
       <div className="flex items-center gap-3">
         <span className="font-mono text-xs text-[var(--color-accent)]">{step}</span>
-        <h2 className="font-display font-semibold">{title}</h2>
+        <h2 className="font-display font-semibold text-[var(--color-text)]">{title}</h2>
       </div>
-      <div className="accent-line w-16" />
+      <div className="accent-line w-12 opacity-60" />
       {children}
     </section>
   );

@@ -1,5 +1,7 @@
 export type TradeSide = 'long' | 'short';
 export type TradeStatus = 'open' | 'closed';
+export type MarginUnit = 'usdt' | 'coin';
+export type RuleFollowed = 'yes' | 'partial' | 'no';
 
 export type JudgmentTag =
   | 'breakout'
@@ -30,7 +32,10 @@ export interface TradeRecord {
   entryPrice: number;
   exitPrice?: number;
   quantity?: number;
-  marginUsdt?: number;
+  /** 保证金或仓位数量（单位由 marginUnit 决定） */
+  marginAmount?: number;
+  /** usdt=保证金(USDT)；coin=币种数量（如 40 ETH） */
+  marginUnit?: MarginUnit;
   leverage?: number;
 
   pnlUsdt?: number;
@@ -96,6 +101,8 @@ export interface DailyReview {
   mood: number;
   /** 今日交易纪律自评 1-5 */
   disciplineScore: number;
+  /** 对昨日「明日规则」的遵守情况（记录在今日复盘中） */
+  yesterdayRuleFollowed?: RuleFollowed;
   createdAt: number;
   updatedAt: number;
 }
@@ -120,6 +127,17 @@ export const EMOTIONAL_TAG_LABELS: Record<EmotionalTag, string> = {
   greed: '贪婪',
   fear: '恐惧',
   none: '无',
+};
+
+export const MARGIN_UNIT_LABELS: Record<MarginUnit, string> = {
+  usdt: 'USDT',
+  coin: '币种',
+};
+
+export const RULE_FOLLOWED_LABELS: Record<RuleFollowed, string> = {
+  yes: '遵守了',
+  partial: '部分遵守',
+  no: '没遵守',
 };
 
 export const EXCHANGE_OPTIONS = ['Binance', 'OKX', 'Bybit', 'Bitget', 'Gate', '其他'];

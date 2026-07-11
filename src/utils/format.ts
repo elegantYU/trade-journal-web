@@ -18,6 +18,10 @@ export function todayKey(): string {
   return format(new Date(), 'yyyy-MM-dd');
 }
 
+export function yesterdayKey(): string {
+  return format(subDays(new Date(), 1), 'yyyy-MM-dd');
+}
+
 export function getTradeDisplayTime(trade: TradeRecord): number {
   return trade.closedAt ?? trade.openedAt;
 }
@@ -64,7 +68,8 @@ export function emptyTradeDraft(): Omit<TradeRecord, 'id' | 'createdAt' | 'updat
     entryPrice: 0,
     exitPrice: undefined,
     quantity: undefined,
-    marginUsdt: undefined,
+    marginAmount: undefined,
+    marginUnit: 'usdt' as const,
     leverage: undefined,
     pnlUsdt: undefined,
     pnlPercent: undefined,

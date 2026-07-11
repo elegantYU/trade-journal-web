@@ -9,7 +9,7 @@ export function getStoredTheme(): Theme {
   } catch {
     // localStorage 不可用时回退系统偏好
   }
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  return 'light';
 }
 
 export function applyTheme(theme: Theme): void {

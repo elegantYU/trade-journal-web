@@ -8,27 +8,27 @@ interface FieldProps {
 
 export function Field({ label, hint, children }: FieldProps) {
   return (
-    <label className="block space-y-1.5">
-      <span className="text-sm text-[var(--color-text-secondary)]">{label}</span>
+    <label className="block space-y-2">
+      <span className="text-sm font-medium text-[var(--color-text-secondary)]">{label}</span>
       {children}
-      {hint && <p className="text-xs text-[var(--color-muted)]">{hint}</p>}
+      {hint && <p className="text-xs leading-relaxed text-[var(--color-muted)]">{hint}</p>}
     </label>
   );
 }
 
 const inputClass =
-  'w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-3 py-2 text-sm text-[var(--color-text)] placeholder:text-[var(--color-muted)] focus:outline-none focus:border-[var(--color-accent)]/60 focus:ring-1 focus:ring-[var(--color-accent)]/20 transition-colors';
+  'interactive w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-3 py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--color-muted)] shadow-sm focus:outline-none focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/20 transition-all';
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={inputClass} {...props} />;
 }
 
 export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={`${inputClass} min-h-[88px] resize-y`} {...props} />;
+  return <textarea className={`${inputClass} min-h-[96px] resize-y leading-relaxed`} {...props} />;
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={inputClass} {...props} />;
+  return <select className={`${inputClass} cursor-pointer`} {...props} />;
 }
 
 interface ToggleProps {
@@ -44,10 +44,10 @@ export function Toggle({ checked, onChange, label }: ToggleProps) {
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`flex items-center gap-3 w-full rounded-lg border px-3 py-2.5 text-left text-sm transition-colors ${
+      className={`interactive flex items-center gap-3 w-full rounded-xl border px-3 py-3 text-left text-sm transition-all ${
         checked
           ? 'border-[var(--color-accent)]/40 bg-[var(--color-accent-glow)] text-[var(--color-text)]'
-          : 'border-[var(--color-border)] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)]'
+          : 'border-[var(--color-border)] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]/25'
       }`}
     >
       <span
@@ -86,10 +86,10 @@ export function TagSelect<T extends string>({ options, selected, onChange }: Tag
             key={opt.value}
             type="button"
             onClick={() => toggle(opt.value)}
-            className={`rounded-full px-3 py-1 text-xs transition-colors ${
+            className={`interactive rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
               active
-                ? 'bg-[var(--color-accent-glow)] text-[var(--color-accent)] border border-[var(--color-accent)]/40'
-                : 'bg-[var(--color-tag)] text-[var(--color-text-secondary)] border border-transparent hover:border-[var(--color-border)]'
+                ? 'bg-[var(--color-accent-glow)] text-[var(--color-accent)] border border-[var(--color-accent)]/35 shadow-sm'
+                : 'bg-[var(--color-tag)] text-[var(--color-text-secondary)] border border-transparent hover:border-[var(--color-border)] hover:bg-[var(--color-bg-hover)]'
             }`}
           >
             {opt.label}
@@ -108,18 +108,18 @@ interface ScorePickerProps {
 
 export function ScorePicker({ value, onChange, label = '自评' }: ScorePickerProps) {
   return (
-    <div className="space-y-2">
-      <span className="text-sm text-[var(--color-text-secondary)]">{label}</span>
+    <div className="space-y-2.5">
+      <span className="text-sm font-medium text-[var(--color-text-secondary)]">{label}</span>
       <div className="flex gap-2">
         {[1, 2, 3, 4, 5].map((n) => (
           <button
             key={n}
             type="button"
             onClick={() => onChange(n)}
-            className={`h-10 w-10 rounded-lg text-sm font-mono font-medium transition-all ${
+            className={`interactive h-11 w-11 rounded-xl text-sm font-mono font-medium transition-all ${
               value === n
-                ? 'bg-[var(--color-accent)] text-[var(--color-accent-on)] scale-105'
-                : 'bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] border border-[var(--color-border)]'
+                ? 'bg-[var(--color-accent)] text-[var(--color-accent-on)] scale-105 shadow-sm'
+                : 'bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)] border border-[var(--color-border)] hover:border-[var(--color-accent)]/30'
             }`}
           >
             {n}

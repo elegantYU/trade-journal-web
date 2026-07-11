@@ -1,6 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import { db } from '@/db/database';
 import type { DailyReview, DailyReviewDraft, StoredImage, TradeDraft, TradeRecord } from '@/types';
+import { sortReviewsByDate, sortTradesByTime } from '@/utils/excel-import';
 
 function now() {
   return Date.now();
@@ -8,7 +9,7 @@ function now() {
 
 export const tradeRepo = {
   async getAll(): Promise<TradeRecord[]> {
-    return db.trades.orderBy('openedAt').reverse().toArray();
+    return sortTradesByTime(await db.trades.toArray());
   },
 
   async getById(id: string): Promise<TradeRecord | undefined> {
@@ -27,11 +28,14 @@ export const tradeRepo = {
       .sort((a, b) => (b.closedAt ?? b.openedAt) - (a.closedAt ?? a.openedAt));
   },
 
-  async create(draft: TradeDraft): Promise<TradeRecord> {
+  async create(draft: TradeDraft, existingId?: string): Promise<TradeRecord> {
     const ts = now();
+    const id = existingId ?? uuid();
+    const pendingImages = await db.images.where('tradeId').equals(id).toArray();
     const record: TradeRecord = {
       ...draft,
-      id: uuid(),
+      id,
+      imageIds: pendingImages.map((img) => img.id),
       createdAt: ts,
       updatedAt: ts,
     };
@@ -42,6 +46,9 @@ export const tradeRepo = {
   async update(id: string, patch: Partial<TradeDraft>): Promise<TradeRecord> {
     const existing = await db.trades.get(id);
     if (!existing) throw new Error('交易记录不存在');
+    if (existing.status === 'closed' && patch.status === 'open') {
+      throw new Error('已平仓订单不可改回进行中');
+    }
     const updated: TradeRecord = { ...existing, ...patch, updatedAt: now() };
     await db.trades.put(updated);
     return updated;
@@ -120,7 +127,7 @@ export const dailyReviewRepo = {
   },
 
   async getAll(): Promise<DailyReview[]> {
-    return db.dailyReviews.orderBy('date').reverse().toArray();
+    return sortReviewsByDate(await db.dailyReviews.toArray());
   },
 
   async upsert(draft: DailyReviewDraft): Promise<DailyReview> {

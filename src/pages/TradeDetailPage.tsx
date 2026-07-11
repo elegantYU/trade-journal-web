@@ -15,6 +15,7 @@ import {
   pnlClass,
   sideLabel,
 } from '@/utils/format';
+import { formatMarginDisplay } from '@/utils/trade-calc';
 
 export function TradeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -53,6 +54,11 @@ export function TradeDetailPage() {
             <span className={trade.side === 'long' ? 'text-profit' : 'text-loss'}>{sideLabel(trade.side)}</span>
             <span>·</span>
             <span>{trade.status === 'open' ? '进行中' : '已平仓'}</span>
+            {trade.status === 'open' && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--color-accent-glow)] text-[var(--color-accent)]">
+                可继续复盘
+              </span>
+            )}
           </div>
         </div>
         <div className="text-right">
@@ -73,7 +79,13 @@ export function TradeDetailPage() {
           {trade.closedAt && <Info label="平仓时间" value={formatDateTime(trade.closedAt)} />}
           <Info label="入场价" value={trade.entryPrice.toString()} mono />
           {trade.exitPrice != null && <Info label="出场价" value={trade.exitPrice.toString()} mono />}
-          {trade.marginUsdt != null && <Info label="保证金" value={`${trade.marginUsdt} USDT`} mono />}
+          {trade.marginAmount != null && (
+            <Info
+              label={trade.marginUnit === 'coin' ? '数量' : '保证金'}
+              value={formatMarginDisplay(trade.marginAmount, trade.marginUnit, trade.symbol)}
+              mono
+            />
+          )}
           {trade.leverage != null && <Info label="杠杆" value={`${trade.leverage}x`} mono />}
         </InfoGrid>
       </Section>
@@ -139,7 +151,9 @@ export function TradeDetailPage() {
 
       <div className="flex gap-3 pt-4 border-t border-[var(--color-border-subtle)]">
         <Link to={`/trades/${trade.id}/edit`} className="flex-1">
-          <Button variant="secondary" className="w-full">编辑</Button>
+          <Button variant="secondary" className="w-full">
+            {trade.status === 'open' ? '继续复盘' : '编辑复盘'}
+          </Button>
         </Link>
         <Button variant="danger" onClick={handleDelete}>删除</Button>
       </div>
@@ -177,7 +191,7 @@ function Info({
       : highlight === 'bad'
         ? 'text-loss'
         : highlight === 'warn'
-          ? 'text-orange-400'
+          ? 'text-[var(--color-warn)]'
           : 'text-[var(--color-text)]';
 
   return (

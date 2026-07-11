@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { DATA_IMPORTED_EVENT } from '@/components/DataMenu';
 import { TradeCard } from '@/components/TradeCard';
 import { Button } from '@/components/ui/Button';
 import { tradeRepo } from '@/services/repository';
 import type { TradeRecord, TradeStatus } from '@/types';
+import { needsTradeReview } from '@/utils/trade-calc';
 
-type Filter = 'all' | TradeStatus | 'emotional' | 'no_stop_loss';
+type Filter = 'all' | TradeStatus | 'emotional' | 'no_stop_loss' | 'needs_review';
 
 export function TradesPage() {
   const [trades, setTrades] = useState<TradeRecord[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
 
+  const load = () => tradeRepo.getAll().then(setTrades);
+
   useEffect(() => {
-    tradeRepo.getAll().then(setTrades);
+    load();
+    const onImport = () => load();
+    window.addEventListener(DATA_IMPORTED_EVENT, onImport);
+    return () => window.removeEventListener(DATA_IMPORTED_EVENT, onImport);
   }, []);
 
   const filtered = useMemo(() => {
@@ -24,6 +31,8 @@ export function TradesPage() {
       list = list.filter((t) => t.isEmotional);
     } else if (filter === 'no_stop_loss') {
       list = list.filter((t) => !t.hasStopLoss);
+    } else if (filter === 'needs_review') {
+      list = list.filter(needsTradeReview);
     }
     if (search.trim()) {
       const q = search.trim().toUpperCase();
@@ -39,6 +48,7 @@ export function TradesPage() {
     { key: 'closed', label: '已平仓' },
     { key: 'open', label: '进行中' },
     { key: 'emotional', label: '情绪单' },
+    { key: 'needs_review', label: '待复盘' },
     { key: 'no_stop_loss', label: '无止损' },
   ];
 

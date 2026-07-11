@@ -104,7 +104,7 @@ export function ImageUploader({ tradeId, onChange }: ImageUploaderProps) {
   return (
     <div className="space-y-3">
       <div
-        className="relative rounded-xl border-2 border-dashed border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-6 text-center transition-colors hover:border-[var(--color-accent)]/40 cursor-pointer"
+        className="relative rounded-xl border-2 border-dashed border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-6 text-center transition-colors hover:border-[var(--color-accent)]/40 cursor-pointer interactive"
         onClick={() => inputRef.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
@@ -178,7 +178,7 @@ export function ImageUploader({ tradeId, onChange }: ImageUploaderProps) {
         <p className="text-[10px] text-[var(--color-muted)]">
           本机共 {storageStats.imageCount} 张截图，占用约 {formatBytes(storageStats.usedBytes)}
           {storageStats.usedBytes > 50 * 1024 * 1024 && (
-            <span className="text-orange-400 ml-1">（接近浏览器存储上限，建议定期导出 CSV 并清理旧图）</span>
+            <span className="text-[var(--color-warn)] ml-1">（接近浏览器存储上限，建议定期导出 Excel 并清理旧图）</span>
           )}
         </p>
       )}
