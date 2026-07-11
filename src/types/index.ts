@@ -38,6 +38,7 @@ export interface TradeRecord {
   marginUnit?: MarginUnit;
   leverage?: number;
 
+  /** 实际盈亏（以交易所结算为准，手动填写） */
   pnlUsdt?: number;
   pnlPercent?: number;
 

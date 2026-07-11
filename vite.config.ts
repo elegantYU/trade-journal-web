@@ -16,7 +16,7 @@ export default defineConfig({
         short_name: '复盘笔记',
         description: '加密货币交易复盘 — 冷静记录，清晰复盘',
         theme_color: '#f0b90b',
-        background_color: '#fafafa',
+        background_color: '#f0f1f5',
         display: 'standalone',
         lang: 'zh-CN',
         start_url: '/',

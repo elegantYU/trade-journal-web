@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { v4 as uuid } from 'uuid';
 import { ImageUploader } from '@/components/ImageUploader';
+import { PnlReferenceHint } from '@/components/PnlReferenceHint';
 import { SymbolCombobox } from '@/components/SymbolCombobox';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, ScorePicker, Select, TagSelect, Textarea, Toggle } from '@/components/ui/Form';
@@ -45,8 +46,6 @@ export function TradeFormPage() {
   const [wasClosed, setWasClosed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [prefsLoaded, setPrefsLoaded] = useState(isEdit);
-  const [pnlManual, setPnlManual] = useState(false);
-  const autoPnlRef = useRef<{ pnlUsdt?: number; pnlPercent?: number }>({});
 
   useEffect(() => {
     if (id) {
@@ -83,7 +82,7 @@ export function TradeFormPage() {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
-  const autoPnl = useMemo(
+  const pnlEstimate = useMemo(
     () =>
       computeAutoPnl({
         side: form.side,
@@ -106,31 +105,6 @@ export function TradeFormPage() {
       form.symbol,
     ],
   );
-
-  useEffect(() => {
-    autoPnlRef.current = autoPnl;
-    if (pnlManual || form.status !== 'closed') return;
-    if (autoPnl.pnlUsdt == null && autoPnl.pnlPercent == null) return;
-    setForm((prev) => ({
-      ...prev,
-      pnlUsdt: autoPnl.pnlUsdt,
-      pnlPercent: autoPnl.pnlPercent,
-    }));
-  }, [autoPnl, pnlManual, form.status]);
-
-  const handlePnlChange = (key: 'pnlUsdt' | 'pnlPercent', value: number | undefined) => {
-    setPnlManual(true);
-    set(key, value);
-  };
-
-  const resetAutoPnl = () => {
-    setPnlManual(false);
-    setForm((prev) => ({
-      ...prev,
-      pnlUsdt: autoPnlRef.current.pnlUsdt,
-      pnlPercent: autoPnlRef.current.pnlPercent,
-    }));
-  };
 
   const handleStatusChange = (status: TradeStatus) => {
     if (wasClosed) return;
@@ -248,7 +222,7 @@ export function TradeFormPage() {
             <div className="sm:col-span-2">
               {wasClosed ? (
                 <Field label="状态" hint="已平仓订单不可改回进行中">
-                  <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-hover)] px-4 py-3 text-sm font-medium text-[var(--color-text-secondary)]">
+                  <div className="form-control px-4 py-3 text-sm font-medium text-[var(--color-text-secondary)]">
                     已平仓
                   </div>
                 </Field>
@@ -337,38 +311,34 @@ export function TradeFormPage() {
               <LeverageInput value={form.leverage} onChange={(v) => set('leverage', v)} />
             </Field>
 
-            <Field
-              label="盈亏 (USDT)"
-              hint={pnlManual ? '已手动修改，可恢复自动计算' : '根据价格与仓位自动推算'}
-            >
-              <div className="flex gap-2">
-                <Input
-                  type="number"
-                  step="any"
-                  className="flex-1"
-                  value={form.pnlUsdt ?? ''}
-                  onChange={(e) =>
-                    handlePnlChange('pnlUsdt', e.target.value ? parseFloat(e.target.value) : undefined)
-                  }
-                />
-                {pnlManual && (
-                  <Button type="button" variant="ghost" className="shrink-0 text-xs" onClick={resetAutoPnl}>
-                    自动
-                  </Button>
-                )}
-              </div>
-            </Field>
+            {form.status === 'closed' && (
+              <div className="sm:col-span-2 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field label="实际盈亏 (USDT)" hint="请以交易所结算为准">
+                    <Input
+                      type="number"
+                      step="any"
+                      value={form.pnlUsdt ?? ''}
+                      onChange={(e) =>
+                        set('pnlUsdt', e.target.value ? parseFloat(e.target.value) : undefined)
+                      }
+                    />
+                  </Field>
 
-            <Field label="盈亏 (%)">
-              <Input
-                type="number"
-                step="any"
-                value={form.pnlPercent ?? ''}
-                onChange={(e) =>
-                  handlePnlChange('pnlPercent', e.target.value ? parseFloat(e.target.value) : undefined)
-                }
-              />
-            </Field>
+                  <Field label="实际盈亏 (%)">
+                    <Input
+                      type="number"
+                      step="any"
+                      value={form.pnlPercent ?? ''}
+                      onChange={(e) =>
+                        set('pnlPercent', e.target.value ? parseFloat(e.target.value) : undefined)
+                      }
+                    />
+                  </Field>
+                </div>
+                <PnlReferenceHint estimate={pnlEstimate} />
+              </div>
+            )}
           </div>
         </FormSection>
 

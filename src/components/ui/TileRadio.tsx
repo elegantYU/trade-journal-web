@@ -49,7 +49,7 @@ export function TileRadioGroup<T extends string>({
               className={`interactive rounded-xl border px-3 py-3 text-left transition-all ${
                 active
                   ? activeToneClass(opt.tone)
-                  : 'border-[var(--color-border)] bg-[var(--color-bg-elevated)] hover:border-[var(--color-accent)]/30 hover:bg-[var(--color-bg-hover)]'
+                  : 'border-[var(--color-input-border)] bg-[var(--color-input-bg)] hover:border-[var(--color-accent)]/40 hover:bg-[var(--color-bg-hover)]'
               }`}
             >
               <div

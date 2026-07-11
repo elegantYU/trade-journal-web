@@ -9,7 +9,7 @@ interface FieldProps {
 export function Field({ label, hint, children }: FieldProps) {
   return (
     <label className="block space-y-2">
-      <span className="text-sm font-medium text-[var(--color-text-secondary)]">{label}</span>
+      <span className="text-sm font-medium text-[var(--color-text)]">{label}</span>
       {children}
       {hint && <p className="text-xs leading-relaxed text-[var(--color-muted)]">{hint}</p>}
     </label>
@@ -17,7 +17,7 @@ export function Field({ label, hint, children }: FieldProps) {
 }
 
 const inputClass =
-  'interactive w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-3 py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--color-muted)] shadow-sm focus:outline-none focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/20 transition-all';
+  'interactive form-control px-3 py-2.5 text-sm';
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={inputClass} {...props} />;
@@ -47,7 +47,7 @@ export function Toggle({ checked, onChange, label }: ToggleProps) {
       className={`interactive flex items-center gap-3 w-full rounded-xl border px-3 py-3 text-left text-sm transition-all ${
         checked
           ? 'border-[var(--color-accent)]/40 bg-[var(--color-accent-glow)] text-[var(--color-text)]'
-          : 'border-[var(--color-border)] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]/25'
+          : 'border-[var(--color-input-border)] bg-[var(--color-input-bg)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]/40'
       }`}
     >
       <span
@@ -119,7 +119,7 @@ export function ScorePicker({ value, onChange, label = '自评' }: ScorePickerPr
             className={`interactive h-11 w-11 rounded-xl text-sm font-mono font-medium transition-all ${
               value === n
                 ? 'bg-[var(--color-accent)] text-[var(--color-accent-on)] scale-105 shadow-sm'
-                : 'bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)] border border-[var(--color-border)] hover:border-[var(--color-accent)]/30'
+                : 'bg-[var(--color-bg-hover)] text-[var(--color-text-secondary)] border border-[var(--color-input-border)] hover:border-[var(--color-accent)]/40'
             }`}
           >
             {n}

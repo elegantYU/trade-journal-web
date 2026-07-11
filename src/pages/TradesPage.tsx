@@ -70,7 +70,7 @@ export function TradesPage() {
           placeholder="搜索币对或交易所…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-3 py-2 text-sm focus:outline-none focus:border-[var(--color-accent)]/60"
+          className="interactive form-control flex-1 px-3 py-2 text-sm"
         />
         <div className="flex flex-wrap gap-2">
           {filters.map((f) => (

@@ -104,7 +104,7 @@ export function ImageUploader({ tradeId, onChange }: ImageUploaderProps) {
   return (
     <div className="space-y-3">
       <div
-        className="relative rounded-xl border-2 border-dashed border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-6 text-center transition-colors hover:border-[var(--color-accent)]/40 cursor-pointer interactive"
+        className="relative rounded-xl border-2 border-dashed border-[var(--color-input-border)] bg-[var(--color-input-bg)] p-6 text-center transition-colors hover:border-[var(--color-accent)]/50 cursor-pointer interactive"
         onClick={() => inputRef.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();

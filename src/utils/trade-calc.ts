@@ -12,25 +12,42 @@ export interface PnlInput {
   symbol?: string;
 }
 
-/** 推算有效仓位数量（基础资产） */
+/** 价差估算结果（仅供参考） */
+export interface AutoPnlEstimate {
+  pnlUsdt?: number;
+  pnlPercent?: number;
+}
+
+export const PNL_ESTIMATE_DISCLAIMER =
+  '不含手续费、资金费、滑点等，请对照交易所后手动填写实际盈亏。';
+
 export function resolveQuantity(input: PnlInput): number | undefined {
   if (input.quantity != null && input.quantity > 0) return input.quantity;
 
   const { entryPrice, marginAmount, marginUnit = 'usdt', leverage } = input;
   if (!marginAmount || marginAmount <= 0 || !entryPrice || entryPrice <= 0) return undefined;
 
-  if (marginUnit === 'coin') {
-    return marginAmount;
-  }
+  if (marginUnit === 'coin') return marginAmount;
 
   const lev = leverage && leverage > 0 ? leverage : 1;
-  const notional = marginAmount * lev;
-  return notional / entryPrice;
+  return (marginAmount * lev) / entryPrice;
 }
 
-/** 根据价格与仓位自动计算盈亏（USDT 计价） */
-export function computeAutoPnl(input: PnlInput): { pnlUsdt?: number; pnlPercent?: number } {
-  const { side, entryPrice, exitPrice, marginAmount, marginUnit = 'usdt', leverage } = input;
+function computePnlPercent(pnlUsdt: number, input: PnlInput): number | undefined {
+  const { marginAmount, marginUnit = 'usdt', leverage, entryPrice } = input;
+  if (marginUnit === 'usdt' && marginAmount && marginAmount > 0) {
+    return (pnlUsdt / marginAmount) * 100;
+  }
+  if (marginUnit === 'coin' && marginAmount && marginAmount > 0 && entryPrice > 0) {
+    const collateralUsdt = (marginAmount * entryPrice) / (leverage && leverage > 0 ? leverage : 1);
+    if (collateralUsdt > 0) return (pnlUsdt / collateralUsdt) * 100;
+  }
+  return undefined;
+}
+
+/** 按开平仓价差 × 仓位估算（仅供参考） */
+export function computeAutoPnl(input: PnlInput): AutoPnlEstimate {
+  const { side, entryPrice, exitPrice } = input;
   if (!exitPrice || !entryPrice || entryPrice <= 0) return {};
 
   const qty = resolveQuantity(input);
@@ -38,21 +55,31 @@ export function computeAutoPnl(input: PnlInput): { pnlUsdt?: number; pnlPercent?
 
   const priceDiff = side === 'long' ? exitPrice - entryPrice : entryPrice - exitPrice;
   const pnlUsdt = qty * priceDiff;
-
-  let pnlPercent: number | undefined;
-  if (marginUnit === 'usdt' && marginAmount && marginAmount > 0) {
-    pnlPercent = (pnlUsdt / marginAmount) * 100;
-  } else if (marginUnit === 'coin' && marginAmount && marginAmount > 0 && entryPrice > 0) {
-    const collateralUsdt = marginAmount * entryPrice / (leverage && leverage > 0 ? leverage : 1);
-    if (collateralUsdt > 0) {
-      pnlPercent = (pnlUsdt / collateralUsdt) * 100;
-    }
-  }
+  const pnlPercent = computePnlPercent(pnlUsdt, input);
 
   return {
     pnlUsdt: Math.round(pnlUsdt * 100) / 100,
     pnlPercent: pnlPercent != null ? Math.round(pnlPercent * 100) / 100 : undefined,
   };
+}
+
+export function computeAutoPnlFromTrade(trade: TradeRecord): AutoPnlEstimate {
+  return computeAutoPnl({
+    side: trade.side,
+    entryPrice: trade.entryPrice,
+    exitPrice: trade.exitPrice,
+    quantity: trade.quantity,
+    marginAmount: trade.marginAmount,
+    marginUnit: trade.marginUnit,
+    leverage: trade.leverage,
+    symbol: trade.symbol,
+  });
+}
+
+export function formatPnlEstimateValue(pnl?: number): string {
+  if (pnl == null) return '—';
+  const sign = pnl > 0 ? '+' : '';
+  return `${sign}${pnl.toFixed(2)} USDT`;
 }
 
 export function formatMarginLabel(symbol: string, unit: MarginUnit = 'usdt'): string {
@@ -73,9 +100,5 @@ export function formatMarginDisplay(
 }
 
 export function needsTradeReview(trade: TradeRecord): boolean {
-  return (
-    trade.status === 'closed' &&
-    trade.selfScore == null &&
-    !trade.reviewNote.trim()
-  );
+  return trade.status === 'closed' && trade.selfScore == null && !trade.reviewNote.trim();
 }

@@ -15,7 +15,8 @@ import {
   pnlClass,
   sideLabel,
 } from '@/utils/format';
-import { formatMarginDisplay } from '@/utils/trade-calc';
+import { PnlReferenceHint } from '@/components/PnlReferenceHint';
+import { formatMarginDisplay, computeAutoPnlFromTrade } from '@/utils/trade-calc';
 
 export function TradeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -39,6 +40,8 @@ export function TradeDetailPage() {
     await tradeRepo.remove(trade.id);
     navigate('/trades');
   };
+
+  const pnlEstimate = computeAutoPnlFromTrade(trade);
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -88,6 +91,11 @@ export function TradeDetailPage() {
           )}
           {trade.leverage != null && <Info label="杠杆" value={`${trade.leverage}x`} mono />}
         </InfoGrid>
+        {trade.status === 'closed' && (
+          <div className="mt-3 pt-3 border-t border-[var(--color-border-subtle)]">
+            <PnlReferenceHint estimate={pnlEstimate} />
+          </div>
+        )}
       </Section>
 
       <Section title="判断条件">

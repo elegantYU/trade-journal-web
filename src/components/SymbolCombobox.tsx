@@ -66,7 +66,7 @@ export function SymbolCombobox({
           type="text"
           value={query}
           placeholder={loading ? '加载币种列表…' : placeholder}
-          className={`interactive w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-elevated)] py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--color-muted)] focus:outline-none focus:border-[var(--color-accent)]/50 focus:ring-2 focus:ring-[var(--color-accent)]/15 transition-all ${value ? 'pl-10 pr-3' : 'px-3'}`}
+          className={`interactive form-control py-2.5 text-sm ${value ? 'pl-10 pr-3' : 'px-3'}`}
           onChange={(e) => {
             setQuery(e.target.value.toUpperCase());
             setOpen(true);

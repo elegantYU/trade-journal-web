@@ -4,7 +4,7 @@
   "description": "加密货币交易复盘 — 冷静记录，清晰复盘",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fafafa",
+  "background_color": "#f0f1f5",
   "theme_color": "#f0b90b",
   "orientation": "portrait-primary",
   "lang": "zh-CN",
