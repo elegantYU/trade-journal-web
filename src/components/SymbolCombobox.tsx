@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AssetLogo } from '@/components/AssetLogo';
-import { filterSymbols } from '@/utils/symbol';
+import { filterSymbolsForDropdown, fuzzyMatchSymbol } from '@/utils/symbol';
 
 interface SymbolComboboxProps {
   value: string;
@@ -22,13 +22,19 @@ export function SymbolCombobox({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(value);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setQuery(value);
   }, [value]);
 
-  const filtered = useMemo(() => filterSymbols(symbols, query), [symbols, query]);
+  const filtered = useMemo(() => filterSymbolsForDropdown(symbols, query), [symbols, query]);
+  const hasMore = useMemo(() => {
+    const q = query.trim();
+    if (q) return symbols.filter((s) => fuzzyMatchSymbol(q, s)).length > filtered.length;
+    return symbols.length > filtered.length;
+  }, [symbols, query, filtered.length]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -77,7 +83,10 @@ export function SymbolCombobox({
       </div>
 
       {open && (
-        <ul className="absolute z-50 mt-1.5 max-h-56 w-full overflow-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-card)] shadow-lg py-1">
+        <ul
+          ref={listRef}
+          className="absolute z-50 mt-1.5 max-h-56 w-full overflow-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-card)] shadow-lg py-1"
+        >
           {filtered.length === 0 ? (
             <li className="px-3 py-2.5 text-sm text-[var(--color-muted)]">
               {query.trim() ? (
@@ -93,18 +102,31 @@ export function SymbolCombobox({
               )}
             </li>
           ) : (
-            filtered.map((sym) => (
-              <li key={sym}>
-                <button
-                  type="button"
-                  className={`interactive flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm hover:bg-[var(--color-bg-hover)] ${sym === value ? 'bg-[var(--color-accent-glow)] text-[var(--color-accent)]' : ''}`}
-                  onClick={() => commit(sym)}
-                >
-                  <AssetLogo symbol={sym} logoMap={logoMap} size={22} />
-                  <span className="font-mono">{sym}</span>
-                </button>
-              </li>
-            ))
+            <>
+              {filtered.map((sym) => (
+                <li key={sym}>
+                  <button
+                    type="button"
+                    className={`interactive flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm hover:bg-[var(--color-bg-hover)] ${sym === value ? 'bg-[var(--color-accent-glow)] text-[var(--color-accent)]' : ''}`}
+                    onClick={() => commit(sym)}
+                  >
+                    <AssetLogo
+                      symbol={sym}
+                      logoMap={logoMap}
+                      size={22}
+                      deferLoad
+                      scrollRoot={listRef}
+                    />
+                    <span className="font-mono">{sym}</span>
+                  </button>
+                </li>
+              ))}
+              {hasMore && (
+                <li className="px-3 py-2 text-[11px] text-center text-[var(--color-muted)] border-t border-[var(--color-border-subtle)]">
+                  输入关键字可搜索更多交易对
+                </li>
+              )}
+            </>
           )}
         </ul>
       )}

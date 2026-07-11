@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useAssetLogo } from '@/hooks/useAssetLogos';
 import { extractBaseAsset } from '@/utils/symbol';
 import { toProxiedLogoUrl } from '@/utils/logo-url';
@@ -7,36 +8,99 @@ interface AssetLogoProps {
   logoMap?: Map<string, string>;
   size?: number;
   className?: string;
+  /** 仅在进入可视区域后再请求图片（用于下拉列表等批量场景） */
+  deferLoad?: boolean;
+  /** 配合 deferLoad，指定滚动容器（如下拉 ul） */
+  scrollRoot?: RefObject<Element | null>;
 }
 
-export function AssetLogo({ symbol, logoMap, size = 24, className = '' }: AssetLogoProps) {
-  const url = useAssetLogo(symbol, logoMap);
-  const base = extractBaseAsset(symbol);
-  const src = url ? toProxiedLogoUrl(url) : null;
-
-  if (src) {
-    return (
-      <img
-        src={src}
-        alt={base || symbol}
-        width={size}
-        height={size}
-        referrerPolicy="no-referrer"
-        className={`rounded-full object-cover bg-[var(--color-bg-hover)] shrink-0 ${className}`}
-        loading="lazy"
-        onError={(e) => {
-          (e.target as HTMLImageElement).style.display = 'none';
-        }}
-      />
-    );
-  }
-
+function LetterFallback({
+  base,
+  symbol,
+  size,
+  className,
+  hostRef,
+}: {
+  base: string;
+  symbol: string;
+  size: number;
+  className: string;
+  hostRef?: RefObject<HTMLSpanElement | null>;
+}) {
   return (
     <span
+      ref={hostRef}
       className={`inline-flex items-center justify-center rounded-full bg-[var(--color-bg-hover)] text-[var(--color-muted)] font-mono font-semibold shrink-0 ${className}`}
       style={{ width: size, height: size, fontSize: size * 0.38 }}
     >
       {(base || symbol || '?').slice(0, 3)}
     </span>
+  );
+}
+
+export function AssetLogo({
+  symbol,
+  logoMap,
+  size = 24,
+  className = '',
+  deferLoad = false,
+  scrollRoot,
+}: AssetLogoProps) {
+  const hostRef = useRef<HTMLSpanElement>(null);
+  const [shouldLoad, setShouldLoad] = useState(!deferLoad);
+  const url = useAssetLogo(symbol, logoMap);
+  const base = extractBaseAsset(symbol);
+  const src = url ? toProxiedLogoUrl(url) : null;
+
+  useEffect(() => {
+    if (!deferLoad) {
+      setShouldLoad(true);
+      return;
+    }
+
+    setShouldLoad(false);
+    const host = hostRef.current;
+    if (!host) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setShouldLoad(true);
+          observer.disconnect();
+        }
+      },
+      { root: scrollRoot?.current ?? null, rootMargin: '48px' },
+    );
+
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [deferLoad, scrollRoot, symbol]);
+
+  if (!src || !shouldLoad) {
+    return (
+      <LetterFallback
+        base={base}
+        symbol={symbol}
+        size={size}
+        className={className}
+        hostRef={deferLoad ? hostRef : undefined}
+      />
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={base || symbol}
+      width={size}
+      height={size}
+      referrerPolicy="no-referrer"
+      className={`rounded-full object-cover bg-[var(--color-bg-hover)] shrink-0 ${className}`}
+      loading="lazy"
+      decoding="async"
+      onError={(e) => {
+        (e.target as HTMLImageElement).style.display = 'none';
+      }}
+    />
   );
 }

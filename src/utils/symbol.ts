@@ -38,3 +38,9 @@ export function filterSymbols(symbols: string[], query: string, limit = 50): str
   if (!q) return symbols.slice(0, limit);
   return symbols.filter((s) => fuzzyMatchSymbol(q, s)).slice(0, limit);
 }
+
+/** 下拉框：空搜索时少展示，避免一次性挂载过多 logo */
+export function filterSymbolsForDropdown(symbols: string[], query: string): string[] {
+  const q = query.trim();
+  return filterSymbols(symbols, query, q ? 30 : 15);
+}
