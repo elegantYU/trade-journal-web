@@ -33,7 +33,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/bin\.bnbstatic\.com\/.*/i,
+            urlPattern: /^\/api\/binance-static\/.*/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'binance-logos',
@@ -51,6 +51,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/api/binance-static': {
+        target: 'https://bin.bnbstatic.com',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/binance-static/, ''),
+      },
       '/api/binance': {
         target: 'https://www.binance.com',
         changeOrigin: true,

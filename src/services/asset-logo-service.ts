@@ -2,6 +2,7 @@ import { BINANCE_LOGO_API, CACHE_TTL_MS } from '@/constants/binance';
 import { db } from '@/db/database';
 import type { BinanceApiResponse, BinanceAssetRecord } from '@/types/binance';
 import { buildSymbolList, extractBaseAsset } from '@/utils/symbol';
+import { normalizeAssetLogos, toProxiedLogoUrl } from '@/utils/logo-url';
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -45,7 +46,10 @@ async function fetchFromApi(): Promise<BinanceAssetRecord[]> {
 
   return json.data
     .filter((item) => item.asset && item.logo)
-    .map((item) => ({ asset: item.asset.toUpperCase(), logoUrl: item.logo }));
+    .map((item) => ({
+      asset: item.asset.toUpperCase(),
+      logoUrl: toProxiedLogoUrl(item.logo),
+    }));
 }
 
 async function persistCache(items: BinanceAssetRecord[]): Promise<void> {
@@ -63,7 +67,7 @@ async function persistCache(items: BinanceAssetRecord[]): Promise<void> {
 }
 
 async function loadFromDb(): Promise<BinanceAssetRecord[]> {
-  const items = await db.binanceAssets.toArray();
+  const items = normalizeAssetLogos(await db.binanceAssets.toArray());
   memoryCache = items;
   return items;
 }
@@ -113,7 +117,7 @@ export async function getLogoUrlBySymbol(symbol: string): Promise<string | null>
 
   const assets = await getCachedAssets();
   const hit = assets.find((a) => a.asset === base);
-  return hit?.logoUrl ?? null;
+  return hit ? toProxiedLogoUrl(hit.logoUrl) : null;
 }
 
 export async function getSymbolOptions(): Promise<string[]> {

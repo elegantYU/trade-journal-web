@@ -1,5 +1,6 @@
 import { useAssetLogo } from '@/hooks/useAssetLogos';
 import { extractBaseAsset } from '@/utils/symbol';
+import { toProxiedLogoUrl } from '@/utils/logo-url';
 
 interface AssetLogoProps {
   symbol: string;
@@ -11,14 +12,16 @@ interface AssetLogoProps {
 export function AssetLogo({ symbol, logoMap, size = 24, className = '' }: AssetLogoProps) {
   const url = useAssetLogo(symbol, logoMap);
   const base = extractBaseAsset(symbol);
+  const src = url ? toProxiedLogoUrl(url) : null;
 
-  if (url) {
+  if (src) {
     return (
       <img
-        src={url}
+        src={src}
         alt={base || symbol}
         width={size}
         height={size}
+        referrerPolicy="no-referrer"
         className={`rounded-full object-cover bg-[var(--color-bg-hover)] shrink-0 ${className}`}
         loading="lazy"
         onError={(e) => {

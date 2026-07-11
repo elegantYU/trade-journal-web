@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/binance-static/:path*",
+      "destination": "https://bin.bnbstatic.com/:path*"
+    },
+    {
       "source": "/api/binance/(.*)",
       "destination": "https://www.binance.com/bapi/$1"
     },
