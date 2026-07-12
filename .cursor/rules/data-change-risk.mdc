@@ -1,0 +1,16 @@
+---
+description: 改功能前必须查阅 docs 并做数据破坏性风险评估
+alwaysApply: true
+---
+
+# 复盘笔记 · 变更与数据安全
+
+本项目数据保存在用户浏览器（IndexedDB / localStorage）。任何功能改动前：
+
+1. **先读** [`docs/README.md`](docs/README.md)、[`docs/changelog.md`](docs/changelog.md)、[`docs/data-schema.md`](docs/data-schema.md)。
+2. 若触及持久化类型、Dexie 版本、Excel、localStorage：严格执行 [`docs/change-checklist.md`](docs/change-checklist.md)。
+3. **默认禁止破坏性修改**（删除/重命名必填字段、改变字段语义导致旧数据错误）。必须做时给出 upgrade + 用户备份说明。
+4. 参考历史迁移模式：`marginUsdt`→`marginAmount`（v3）、补 `operations: []`（v4）、logo URL 代理规范化、Excel 旧列兼容。
+5. 功能完成后：**追加** `docs/changelog.md`，必要时更新 `docs/data-schema.md`。不要覆盖历史条目。
+
+相关路径：`src/types/index.ts`、`src/db/database.ts`、`src/utils/excel-*.ts`、`src/utils/userPreferences.ts`、`src/utils/customJudgmentTags.ts`。

@@ -1,25 +1,87 @@
 import { v4 as uuid } from 'uuid';
 import { db } from '@/db/database';
-import type { DailyReview, DailyReviewDraft, StoredImage, TradeDraft, TradeRecord } from '@/types';
+import type {
+  DailyReview,
+  DailyReviewDraft,
+  StoredImage,
+  TradeDraft,
+  TradeOperation,
+  TradeRecord,
+} from '@/types';
 import { sortReviewsByDate, sortTradesByTime } from '@/utils/excel-import';
 
 function now() {
   return Date.now();
 }
 
+function normalizeTrade(t: TradeRecord): TradeRecord {
+  return {
+    ...t,
+    operations: Array.isArray(t.operations) ? t.operations : [],
+    imageIds: Array.isArray(t.imageIds) ? t.imageIds : [],
+  };
+}
+
+async function findTradeOwningImageOwner(ownerId: string): Promise<TradeRecord | undefined> {
+  const byId = await db.trades.get(ownerId);
+  if (byId) return normalizeTrade(byId);
+
+  const all = await db.trades.toArray();
+  return all.map(normalizeTrade).find((t) => t.operations.some((o) => o.id === ownerId));
+}
+
+async function appendImageIdToOwner(ownerId: string, imageId: string): Promise<void> {
+  const trade = await findTradeOwningImageOwner(ownerId);
+  if (!trade) return;
+
+  if (trade.id === ownerId) {
+    await db.trades.update(trade.id, {
+      imageIds: [...trade.imageIds, imageId],
+      updatedAt: now(),
+    });
+    return;
+  }
+
+  const operations = trade.operations.map((op) =>
+    op.id === ownerId ? { ...op, imageIds: [...(op.imageIds ?? []), imageId], updatedAt: now() } : op,
+  );
+  await db.trades.update(trade.id, { operations, updatedAt: now() });
+}
+
+async function removeImageIdFromOwner(ownerId: string, imageId: string): Promise<void> {
+  const trade = await findTradeOwningImageOwner(ownerId);
+  if (!trade) return;
+
+  if (trade.id === ownerId) {
+    await db.trades.update(trade.id, {
+      imageIds: trade.imageIds.filter((id) => id !== imageId),
+      updatedAt: now(),
+    });
+    return;
+  }
+
+  const operations = trade.operations.map((op) =>
+    op.id === ownerId
+      ? { ...op, imageIds: (op.imageIds ?? []).filter((id) => id !== imageId), updatedAt: now() }
+      : op,
+  );
+  await db.trades.update(trade.id, { operations, updatedAt: now() });
+}
+
 export const tradeRepo = {
   async getAll(): Promise<TradeRecord[]> {
-    return sortTradesByTime(await db.trades.toArray());
+    return sortTradesByTime((await db.trades.toArray()).map(normalizeTrade));
   },
 
   async getById(id: string): Promise<TradeRecord | undefined> {
-    return db.trades.get(id);
+    const t = await db.trades.get(id);
+    return t ? normalizeTrade(t) : undefined;
   },
 
   async getByDate(dateStr: string): Promise<TradeRecord[]> {
     const start = new Date(`${dateStr}T00:00:00`).getTime();
     const end = new Date(`${dateStr}T23:59:59.999`).getTime();
-    const all = await db.trades.toArray();
+    const all = (await db.trades.toArray()).map(normalizeTrade);
     return all
       .filter((t) => {
         const ts = t.closedAt ?? t.openedAt;
@@ -32,9 +94,23 @@ export const tradeRepo = {
     const ts = now();
     const id = existingId ?? uuid();
     const pendingImages = await db.images.where('tradeId').equals(id).toArray();
+    const operations = (draft.operations ?? []).map((op) => ({
+      ...op,
+      imageIds: op.imageIds ?? [],
+    }));
+
+    // 合并已挂在各子操作上的 pending 图片
+    for (const op of operations) {
+      const opImages = await db.images.where('tradeId').equals(op.id).toArray();
+      const ids = new Set(op.imageIds);
+      for (const img of opImages) ids.add(img.id);
+      op.imageIds = [...ids];
+    }
+
     const record: TradeRecord = {
       ...draft,
       id,
+      operations,
       imageIds: pendingImages.map((img) => img.id),
       createdAt: ts,
       updatedAt: ts,
@@ -46,19 +122,35 @@ export const tradeRepo = {
   async update(id: string, patch: Partial<TradeDraft>): Promise<TradeRecord> {
     const existing = await db.trades.get(id);
     if (!existing) throw new Error('交易记录不存在');
-    if (existing.status === 'closed' && patch.status === 'open') {
+    const current = normalizeTrade(existing);
+    if (current.status === 'closed' && patch.status === 'open') {
       throw new Error('已平仓订单不可改回进行中');
     }
-    const updated: TradeRecord = { ...existing, ...patch, updatedAt: now() };
+    const updated: TradeRecord = {
+      ...current,
+      ...patch,
+      operations: patch.operations ?? current.operations,
+      updatedAt: now(),
+    };
     await db.trades.put(updated);
     return updated;
   },
 
   async remove(id: string): Promise<void> {
+    const trade = await this.getById(id);
     await db.transaction('rw', [db.trades, db.images], async () => {
       await db.images.where('tradeId').equals(id).delete();
+      if (trade) {
+        for (const op of trade.operations) {
+          await db.images.where('tradeId').equals(op.id).delete();
+        }
+      }
       await db.trades.delete(id);
     });
+  },
+
+  async removeOperationImages(operationId: string): Promise<void> {
+    await db.images.where('tradeId').equals(operationId).delete();
   },
 
   async removeJudgmentTag(tagId: string): Promise<void> {
@@ -93,14 +185,7 @@ export const imageRepo = {
       createdAt: now(),
     };
     await db.images.add(image);
-
-    const trade = await db.trades.get(tradeId);
-    if (trade) {
-      await db.trades.update(tradeId, {
-        imageIds: [...trade.imageIds, image.id],
-        updatedAt: now(),
-      });
-    }
+    await appendImageIdToOwner(tradeId, image.id);
     return image;
   },
 
@@ -109,13 +194,7 @@ export const imageRepo = {
     if (!image) return;
 
     await db.transaction('rw', [db.trades, db.images], async () => {
-      const trade = await db.trades.get(image.tradeId);
-      if (trade) {
-        await db.trades.update(trade.id, {
-          imageIds: trade.imageIds.filter((id) => id !== imageId),
-          updatedAt: now(),
-        });
-      }
+      await removeImageIdFromOwner(image.tradeId, imageId);
       await db.images.delete(imageId);
     });
   },
@@ -192,3 +271,5 @@ async function compressImage(file: File, maxWidth = 1600, quality = 0.82): Promi
     img.src = url;
   });
 }
+
+export type { TradeOperation };

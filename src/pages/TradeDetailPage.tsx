@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ImageUploader } from '@/components/ImageUploader';
+import { PnlReferenceHint } from '@/components/PnlReferenceHint';
 import { Button } from '@/components/ui/Button';
 import { tradeRepo } from '@/services/repository';
-import type { TradeRecord } from '@/types';
-import {
-  EMOTIONAL_TAG_LABELS,
-} from '@/types';
+import type { TradeOperation, TradeRecord } from '@/types';
+import { EMOTIONAL_TAG_LABELS, TRADE_OPERATION_TYPE_LABELS } from '@/types';
 import { getJudgmentTagLabel } from '@/utils/customJudgmentTags';
 import {
   formatDateTime,
@@ -15,8 +14,8 @@ import {
   pnlClass,
   sideLabel,
 } from '@/utils/format';
-import { PnlReferenceHint } from '@/components/PnlReferenceHint';
 import { formatMarginDisplay, computeAutoPnlFromTrade } from '@/utils/trade-calc';
+import { sortOperations } from '@/utils/trade-operations';
 
 export function TradeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -42,6 +41,8 @@ export function TradeDetailPage() {
   };
 
   const pnlEstimate = computeAutoPnlFromTrade(trade);
+  const operations = sortOperations(trade.operations ?? []);
+  const hasOps = operations.length > 0;
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -57,6 +58,11 @@ export function TradeDetailPage() {
             <span className={trade.side === 'long' ? 'text-profit' : 'text-loss'}>{sideLabel(trade.side)}</span>
             <span>·</span>
             <span>{trade.status === 'open' ? '进行中' : '已平仓'}</span>
+            {hasOps && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--color-tag)] text-[var(--color-text-secondary)]">
+                {operations.length} 次操作
+              </span>
+            )}
             {trade.status === 'open' && (
               <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--color-accent-glow)] text-[var(--color-accent)]">
                 可继续复盘
@@ -76,7 +82,7 @@ export function TradeDetailPage() {
         </div>
       </div>
 
-      <Section title="时间与价格">
+      <Section title="仓位总览">
         <InfoGrid>
           <Info label="开仓时间" value={formatDateTime(trade.openedAt)} />
           {trade.closedAt && <Info label="平仓时间" value={formatDateTime(trade.closedAt)} />}
@@ -91,12 +97,22 @@ export function TradeDetailPage() {
           )}
           {trade.leverage != null && <Info label="杠杆" value={`${trade.leverage}x`} mono />}
         </InfoGrid>
-        {trade.status === 'closed' && (
+        {!hasOps && trade.status === 'closed' && (
           <div className="mt-3 pt-3 border-t border-[var(--color-border-subtle)]">
             <PnlReferenceHint estimate={pnlEstimate} />
           </div>
         )}
       </Section>
+
+      {hasOps && (
+        <Section title="操作时间线">
+          <div className="space-y-3">
+            {operations.map((op) => (
+              <OperationTimelineItem key={op.id} op={op} />
+            ))}
+          </div>
+        </Section>
+      )}
 
       <Section title="判断条件">
         {trade.judgmentTags.length > 0 && (
@@ -148,13 +164,13 @@ export function TradeDetailPage() {
       </Section>
 
       {trade.reviewNote && (
-        <Section title="复盘笔记">
+        <Section title="整体复盘笔记">
           <p className="text-sm text-[var(--color-text-secondary)] whitespace-pre-wrap">{trade.reviewNote}</p>
         </Section>
       )}
 
-      <Section title="截图">
-        <ImageUploader tradeId={trade.id} />
+      <Section title="总览截图">
+        <ImageUploader tradeId={trade.id} readOnly={trade.status === 'closed'} />
       </Section>
 
       <div className="flex gap-3 pt-4 border-t border-[var(--color-border-subtle)]">
@@ -165,6 +181,32 @@ export function TradeDetailPage() {
         </Link>
         <Button variant="danger" onClick={handleDelete}>删除</Button>
       </div>
+    </div>
+  );
+}
+
+function OperationTimelineItem({ op }: { op: TradeOperation }) {
+  return (
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs px-2 py-0.5 rounded-md bg-[var(--color-accent-glow)] text-[var(--color-accent)] font-medium">
+          {TRADE_OPERATION_TYPE_LABELS[op.type]}
+        </span>
+        <span className="text-xs text-[var(--color-muted)] font-mono">{formatDateTime(op.executedAt)}</span>
+      </div>
+      <p className="text-sm font-mono text-[var(--color-text)]">
+        价格 {op.price}
+        {op.amount != null && ` · 数量 ${op.amount}`}
+        {op.pnlUsdt != null && (
+          <span className={`ml-2 ${pnlClass(op.pnlUsdt)}`}>{formatPnl(op.pnlUsdt)}</span>
+        )}
+      </p>
+      {op.note && (
+        <p className="text-sm text-[var(--color-text-secondary)] whitespace-pre-wrap">{op.note}</p>
+      )}
+      {(op.imageIds?.length ?? 0) > 0 && (
+        <ImageUploader tradeId={op.id} readOnly />
+      )}
     </div>
   );
 }

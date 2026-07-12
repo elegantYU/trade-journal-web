@@ -6,9 +6,11 @@ import { formatBytes } from '@/utils/formatBytes';
 interface ImageUploaderProps {
   tradeId: string;
   onChange?: () => void;
+  /** 只读：不可上传/删除 */
+  readOnly?: boolean;
 }
 
-export function ImageUploader({ tradeId, onChange }: ImageUploaderProps) {
+export function ImageUploader({ tradeId, onChange, readOnly = false }: ImageUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const urlsRef = useRef<Map<string, string>>(new Map());
   const [images, setImages] = useState<StoredImage[]>([]);
@@ -50,6 +52,7 @@ export function ImageUploader({ tradeId, onChange }: ImageUploaderProps) {
 
   // 支持 Ctrl+V 粘贴截图（本地存 IndexedDB，无需服务端）
   useEffect(() => {
+    if (readOnly) return;
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -70,7 +73,7 @@ export function ImageUploader({ tradeId, onChange }: ImageUploaderProps) {
     document.addEventListener('paste', onPaste);
     return () => document.removeEventListener('paste', onPaste);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tradeId]);
+  }, [tradeId, readOnly]);
 
   const uploadFiles = async (files: File[]) => {
     if (!files.length) return;
@@ -103,44 +106,46 @@ export function ImageUploader({ tradeId, onChange }: ImageUploaderProps) {
 
   return (
     <div className="space-y-3">
-      <div
-        className="relative rounded-xl border-2 border-dashed border-[var(--color-input-border)] bg-[var(--color-input-bg)] p-6 text-center transition-colors hover:border-[var(--color-accent)]/50 cursor-pointer interactive"
-        onClick={() => inputRef.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault();
-          e.currentTarget.classList.add('border-[var(--color-accent)]/60');
-        }}
-        onDragLeave={(e) => {
-          e.currentTarget.classList.remove('border-[var(--color-accent)]/60');
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          e.currentTarget.classList.remove('border-[var(--color-accent)]/60');
-          handleFiles(e.dataTransfer.files);
-        }}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          className="hidden"
-          onChange={(e) => handleFiles(e.target.files)}
-        />
-        <div className="text-2xl mb-2">📎</div>
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          {uploading ? '保存到本机中…' : '点击、拖拽或 Ctrl+V 粘贴截图'}
-        </p>
-        <p className="text-xs text-[var(--color-muted)] mt-1">
-          图片以压缩格式保存在浏览器 IndexedDB，刷新后仍可查看
-        </p>
-      </div>
+      {!readOnly && (
+        <div
+          className="relative rounded-xl border-2 border-dashed border-[var(--color-input-border)] bg-[var(--color-input-bg)] p-6 text-center transition-colors hover:border-[var(--color-accent)]/50 cursor-pointer interactive"
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.currentTarget.classList.add('border-[var(--color-accent)]/60');
+          }}
+          onDragLeave={(e) => {
+            e.currentTarget.classList.remove('border-[var(--color-accent)]/60');
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.currentTarget.classList.remove('border-[var(--color-accent)]/60');
+            handleFiles(e.dataTransfer.files);
+          }}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => handleFiles(e.target.files)}
+          />
+          <div className="text-2xl mb-2">📎</div>
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            {uploading ? '保存到本机中…' : '点击、拖拽或 Ctrl+V 粘贴截图'}
+          </p>
+          <p className="text-xs text-[var(--color-muted)] mt-1">
+            图片以压缩格式保存在浏览器 IndexedDB，刷新后仍可查看
+          </p>
+        </div>
+      )}
 
       {error && (
         <p className="text-sm text-[var(--color-loss)] bg-red-500/10 rounded-lg px-3 py-2">{error}</p>
       )}
 
-      {images.length > 0 && (
+      {images.length > 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {images.map((img) => {
             const url = urls.get(img.id);
@@ -157,24 +162,30 @@ export function ImageUploader({ tradeId, onChange }: ImageUploaderProps) {
                   loading="lazy"
                   onClick={() => setPreview(url)}
                 />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleRemove(img.id);
-                  }}
-                  className="absolute top-1.5 right-1.5 h-6 w-6 rounded-md bg-black/60 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                  aria-label="删除图片"
-                >
-                  ✕
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemove(img.id);
+                    }}
+                    className="absolute top-1.5 right-1.5 h-6 w-6 rounded-md bg-black/60 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                    aria-label="删除图片"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
             );
           })}
         </div>
+      ) : (
+        readOnly && (
+          <p className="text-xs text-[var(--color-muted)]">暂无截图</p>
+        )
       )}
 
-      {storageStats && (
+      {storageStats && !readOnly && (
         <p className="text-[10px] text-[var(--color-muted)]">
           本机共 {storageStats.imageCount} 张截图，占用约 {formatBytes(storageStats.usedBytes)}
           {storageStats.usedBytes > 50 * 1024 * 1024 && (

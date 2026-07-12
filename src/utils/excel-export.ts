@@ -3,11 +3,13 @@ import {
   EMOTIONAL_TAG_LABELS,
   MARGIN_UNIT_LABELS,
   RULE_FOLLOWED_LABELS,
+  TRADE_OPERATION_TYPE_LABELS,
   type DailyReview,
   type TradeRecord,
 } from '@/types';
 import { buildJudgmentLabelMap } from '@/utils/customJudgmentTags';
 import { formatDateTime, sideLabel } from '@/utils/format';
+import { sortOperations } from '@/utils/trade-operations';
 
 function dateStamp(): string {
   const d = new Date();
@@ -97,6 +99,39 @@ function tradeRows(trades: TradeRecord[]): (string | number)[][] {
   return [headers, ...rows];
 }
 
+function operationRows(trades: TradeRecord[]): (string | number)[][] {
+  const headers = [
+    '交易ID',
+    '操作ID',
+    '类型',
+    '时间',
+    '价格',
+    '数量',
+    '盈亏(USDT)',
+    '笔记',
+    '截图数量',
+  ];
+
+  const rows: (string | number)[][] = [];
+  for (const t of trades) {
+    for (const op of sortOperations(t.operations ?? [])) {
+      rows.push([
+        t.id,
+        op.id,
+        TRADE_OPERATION_TYPE_LABELS[op.type],
+        formatDateTime(op.executedAt),
+        op.price,
+        op.amount ?? '',
+        op.pnlUsdt ?? '',
+        op.note,
+        op.imageIds?.length ?? 0,
+      ]);
+    }
+  }
+
+  return [headers, ...rows];
+}
+
 function reviewRows(reviews: DailyReview[]): (string | number)[][] {
   const headers = [
     '日期',
@@ -136,14 +171,26 @@ function downloadSheet(rows: (string | number)[][], sheetName: string, filename:
 }
 
 export function exportTradesExcel(trades: TradeRecord[]): void {
-  downloadSheet(tradeRows(trades), '交易记录', `复盘笔记-交易记录-${dateStamp()}.xlsx`);
+  const wb = XLSX.utils.book_new();
+  const tradeSheet = XLSX.utils.aoa_to_sheet(tradeRows(trades));
+  tradeSheet['!cols'] = tradeRows(trades)[0].map(() => ({ wch: 16 }));
+  XLSX.utils.book_append_sheet(wb, tradeSheet, '交易记录');
+
+  const ops = operationRows(trades);
+  if (ops.length > 1) {
+    const opSheet = XLSX.utils.aoa_to_sheet(ops);
+    opSheet['!cols'] = ops[0].map(() => ({ wch: 16 }));
+    XLSX.utils.book_append_sheet(wb, opSheet, '操作明细');
+  }
+
+  XLSX.writeFile(wb, `复盘笔记-交易记录-${dateStamp()}.xlsx`);
 }
 
 export function exportDailyReviewsExcel(reviews: DailyReview[]): void {
   downloadSheet(reviewRows(reviews), '日复盘', `复盘笔记-日复盘-${dateStamp()}.xlsx`);
 }
 
-/** 单文件多工作表：交易记录 + 日复盘 */
+/** 单文件多工作表：交易记录 + 操作明细 + 日复盘 */
 export function exportAllExcel(trades: TradeRecord[], reviews: DailyReview[]): void {
   const wb = XLSX.utils.book_new();
 
@@ -151,6 +198,13 @@ export function exportAllExcel(trades: TradeRecord[], reviews: DailyReview[]): v
     const ws = XLSX.utils.aoa_to_sheet(tradeRows(trades));
     ws['!cols'] = tradeRows(trades)[0].map(() => ({ wch: 16 }));
     XLSX.utils.book_append_sheet(wb, ws, '交易记录');
+
+    const ops = operationRows(trades);
+    if (ops.length > 1) {
+      const opSheet = XLSX.utils.aoa_to_sheet(ops);
+      opSheet['!cols'] = ops[0].map(() => ({ wch: 16 }));
+      XLSX.utils.book_append_sheet(wb, opSheet, '操作明细');
+    }
   }
 
   if (reviews.length) {

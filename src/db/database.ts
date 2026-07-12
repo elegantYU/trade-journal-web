@@ -39,6 +39,19 @@ class TradeJournalDB extends Dexie {
         }
       });
     });
+    this.version(4).stores({
+      trades: 'id, symbol, status, openedAt, closedAt, createdAt, updatedAt',
+      images: 'id, tradeId, createdAt',
+      dailyReviews: 'id, date, createdAt',
+      binanceAssets: 'asset',
+      cacheMeta: 'id',
+    }).upgrade(async (tx) => {
+      await tx.table('trades').toCollection().modify((trade: Record<string, unknown>) => {
+        if (!Array.isArray(trade.operations)) {
+          trade.operations = [];
+        }
+      });
+    });
   }
 }
 

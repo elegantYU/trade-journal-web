@@ -10,6 +10,7 @@ import {
   sideLabel,
 } from '@/utils/format';
 import { formatMarginDisplay, needsTradeReview } from '@/utils/trade-calc';
+import { countOperationImages } from '@/utils/trade-operations';
 
 interface TradeCardProps {
   trade: TradeRecord;
@@ -18,6 +19,8 @@ interface TradeCardProps {
 export function TradeCard({ trade }: TradeCardProps) {
   const time = getTradeDisplayTime(trade);
   const sideColor = trade.side === 'long' ? 'text-[var(--color-long)]' : 'text-[var(--color-short)]';
+  const opCount = trade.operations?.length ?? 0;
+  const shotCount = countOperationImages(trade);
 
   return (
     <Link
@@ -59,6 +62,7 @@ export function TradeCard({ trade }: TradeCardProps) {
               {trade.marginAmount != null && (
                 <> · {formatMarginDisplay(trade.marginAmount, trade.marginUnit, trade.symbol)}</>
               )}
+              {opCount > 0 && <> · {opCount} 次操作</>}
             </div>
             {trade.judgmentNote && (
               <p className="mt-2 text-sm text-[var(--color-text-secondary)] line-clamp-1 leading-relaxed">
@@ -83,8 +87,8 @@ export function TradeCard({ trade }: TradeCardProps) {
         </div>
       </div>
 
-      {trade.imageIds.length > 0 && (
-        <div className="mt-2 text-[10px] text-[var(--color-muted)]">📷 {trade.imageIds.length} 张截图</div>
+      {shotCount > 0 && (
+        <div className="mt-2 text-[10px] text-[var(--color-muted)]">📷 {shotCount} 张截图</div>
       )}
     </Link>
   );

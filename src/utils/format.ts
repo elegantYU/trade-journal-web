@@ -1,6 +1,6 @@
 import { format, startOfDay, endOfDay, subDays } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
-import type { TradeRecord } from '@/types';
+import type { TradeOperation, TradeOperationType, TradeRecord } from '@/types';
 
 export function formatDateTime(ts: number): string {
   return format(new Date(ts), 'yyyy-MM-dd HH:mm', { locale: zhCN });
@@ -23,6 +23,13 @@ export function yesterdayKey(): string {
 }
 
 export function getTradeDisplayTime(trade: TradeRecord): number {
+  const ops = trade.operations ?? [];
+  if (ops.length > 0) {
+    const sorted = [...ops].sort((a, b) => a.executedAt - b.executedAt);
+    const closeOp = [...sorted].reverse().find((o) => o.type === 'close');
+    if (closeOp) return closeOp.executedAt;
+    return sorted[sorted.length - 1].executedAt;
+  }
   return trade.closedAt ?? trade.openedAt;
 }
 
@@ -85,6 +92,21 @@ export function emptyTradeDraft(): Omit<TradeRecord, 'id' | 'createdAt' | 'updat
     isPlanned: true,
     selfScore: undefined,
     reviewNote: '',
+    imageIds: [],
+    operations: [],
+  };
+}
+
+export function emptyTradeOperation(
+  type: TradeOperationType = 'open',
+): Omit<TradeOperation, 'id' | 'createdAt' | 'updatedAt'> {
+  return {
+    type,
+    executedAt: Date.now(),
+    price: 0,
+    amount: undefined,
+    pnlUsdt: undefined,
+    note: '',
     imageIds: [],
   };
 }

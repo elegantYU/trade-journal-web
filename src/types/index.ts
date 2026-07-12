@@ -2,6 +2,23 @@ export type TradeSide = 'long' | 'short';
 export type TradeStatus = 'open' | 'closed';
 export type MarginUnit = 'usdt' | 'coin';
 export type RuleFollowed = 'yes' | 'partial' | 'no';
+export type TradeOperationType = 'open' | 'add' | 'reduce' | 'close';
+
+/** 做T / 加减仓的单次操作记录 */
+export interface TradeOperation {
+  id: string;
+  type: TradeOperationType;
+  executedAt: number;
+  price: number;
+  /** 数量或保证金，单位跟随父级 marginUnit */
+  amount?: number;
+  /** 减仓/平仓可选盈亏 */
+  pnlUsdt?: number;
+  note: string;
+  imageIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
 
 export type JudgmentTag =
   | 'breakout'
@@ -68,8 +85,11 @@ export interface TradeRecord {
   /** 复盘笔记 */
   reviewNote: string;
 
-  /** 关联图片 ID */
+  /** 关联图片 ID（父级总览截图） */
   imageIds: string[];
+
+  /** 做T 子操作（开仓/加仓/减仓/平仓） */
+  operations: TradeOperation[];
 
   createdAt: number;
   updatedAt: number;
@@ -142,3 +162,10 @@ export const RULE_FOLLOWED_LABELS: Record<RuleFollowed, string> = {
 };
 
 export const EXCHANGE_OPTIONS = ['Binance', 'OKX', 'Bybit', 'Bitget', 'Gate', '其他'];
+
+export const TRADE_OPERATION_TYPE_LABELS: Record<TradeOperationType, string> = {
+  open: '开仓',
+  add: '加仓',
+  reduce: '减仓',
+  close: '平仓',
+};

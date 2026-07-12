@@ -3,10 +3,13 @@ import { v4 as uuid } from 'uuid';
 import {
   EMOTIONAL_TAG_LABELS,
   RULE_FOLLOWED_LABELS,
+  TRADE_OPERATION_TYPE_LABELS,
   type DailyReview,
   type EmotionalTag,
   type MarginUnit,
   type RuleFollowed,
+  type TradeOperation,
+  type TradeOperationType,
   type TradeRecord,
   type TradeSide,
   type TradeStatus,
@@ -15,6 +18,7 @@ import { buildJudgmentLabelMap } from '@/utils/customJudgmentTags';
 
 export const TRADE_SHEET_NAME = '交易记录';
 export const REVIEW_SHEET_NAME = '日复盘';
+export const OPERATION_SHEET_NAME = '操作明细';
 
 function buildJudgmentLabelToKey(): Record<string, string> {
   const map = buildJudgmentLabelMap();
@@ -168,8 +172,47 @@ function parseTradeRow(row: Record<string, unknown>): TradeRecord | null {
     selfScore: cellNum(row['自评(1-5)']),
     reviewNote: cellStr(row['复盘笔记']),
     imageIds: [],
+    operations: [],
     createdAt: parseDateTime(row['创建时间']),
     updatedAt: parseDateTime(row['更新时间']),
+  };
+}
+
+const OP_TYPE_LABEL_TO_KEY = Object.fromEntries(
+  Object.entries(TRADE_OPERATION_TYPE_LABELS).map(([k, v]) => [v, k]),
+) as Record<string, TradeOperationType>;
+
+function parseOperationType(v: unknown): TradeOperationType {
+  const s = cellStr(v);
+  return OP_TYPE_LABEL_TO_KEY[s] ?? 'add';
+}
+
+function isOperationSheet(rows: Record<string, unknown>[]): boolean {
+  if (!rows.length) return false;
+  const keys = Object.keys(rows[0]);
+  return keys.includes('交易ID') && keys.includes('操作ID');
+}
+
+function parseOperationRow(row: Record<string, unknown>): { tradeId: string; op: TradeOperation } | null {
+  const tradeId = cellStr(row['交易ID']);
+  const opId = cellStr(row['操作ID']) || uuid();
+  if (!tradeId) return null;
+
+  const ts = Date.now();
+  return {
+    tradeId,
+    op: {
+      id: opId,
+      type: parseOperationType(row['类型']),
+      executedAt: parseDateTime(row['时间']),
+      price: cellNum(row['价格']) ?? 0,
+      amount: cellNum(row['数量']),
+      pnlUsdt: cellNum(row['盈亏(USDT)']),
+      note: cellStr(row['笔记']),
+      imageIds: [],
+      createdAt: ts,
+      updatedAt: ts,
+    },
   };
 }
 
@@ -201,12 +244,28 @@ export async function parseExcelFile(file: File): Promise<ParsedImportData> {
 
   const trades: TradeRecord[] = [];
   const reviews: DailyReview[] = [];
+  const operationBuckets = new Map<string, TradeOperation[]>();
   const errors: string[] = [];
 
   for (const sheetName of wb.SheetNames) {
     const sheet = wb.Sheets[sheetName];
     const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
     if (!rows.length) continue;
+
+    if (sheetName === OPERATION_SHEET_NAME || isOperationSheet(rows)) {
+      rows.forEach((row) => {
+        try {
+          const parsed = parseOperationRow(row);
+          if (!parsed) return;
+          const list = operationBuckets.get(parsed.tradeId) ?? [];
+          list.push(parsed.op);
+          operationBuckets.set(parsed.tradeId, list);
+        } catch (e) {
+          errors.push(e instanceof Error ? e.message : String(e));
+        }
+      });
+      continue;
+    }
 
     if (sheetName === TRADE_SHEET_NAME || isTradeSheet(rows)) {
       rows.forEach((row) => {
@@ -230,6 +289,11 @@ export async function parseExcelFile(file: File): Promise<ParsedImportData> {
         }
       });
     }
+  }
+
+  for (const trade of trades) {
+    const ops = operationBuckets.get(trade.id);
+    if (ops?.length) trade.operations = ops;
   }
 
   if (errors.length) {

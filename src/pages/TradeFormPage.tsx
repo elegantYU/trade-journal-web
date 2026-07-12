@@ -5,6 +5,7 @@ import { ImageUploader } from '@/components/ImageUploader';
 import { JudgmentTagSelect } from '@/components/JudgmentTagSelect';
 import { PnlReferenceHint } from '@/components/PnlReferenceHint';
 import { SymbolCombobox } from '@/components/SymbolCombobox';
+import { TradeOperationsEditor } from '@/components/TradeOperationsEditor';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, ScorePicker, Select, TagSelect, Textarea, Toggle } from '@/components/ui/Form';
 import { LeverageInput } from '@/components/ui/LeverageInput';
@@ -16,10 +17,15 @@ import {
   EXCHANGE_OPTIONS,
   type EmotionalTag,
   type MarginUnit,
+  type TradeOperation,
   type TradeStatus,
 } from '@/types';
 import { emptyTradeDraft } from '@/utils/format';
 import { computeAutoPnl, formatMarginLabel } from '@/utils/trade-calc';
+import {
+  getFirstOpenOperation,
+  getLastCloseOperation,
+} from '@/utils/trade-operations';
 import { loadLastFormPreferences, saveLastFormPreferences } from '@/utils/userPreferences';
 
 function toLocalDatetime(ts: number): string {
@@ -51,7 +57,7 @@ export function TradeFormPage() {
       tradeRepo.getById(id).then((t) => {
         if (t) {
           const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = t;
-          const draft = { ...rest };
+          const draft = { ...rest, operations: rest.operations ?? [] };
           const legacy = draft as typeof draft & { marginUsdt?: number };
           if (draft.marginAmount == null && legacy.marginUsdt != null) {
             draft.marginAmount = legacy.marginUsdt;
@@ -73,6 +79,8 @@ export function TradeFormPage() {
       marginAmount: prefs.marginAmount ?? prev.marginAmount,
       marginUnit: prefs.marginUnit ?? prev.marginUnit ?? 'usdt',
       leverage: prefs.leverage ?? prev.leverage,
+      status: 'open',
+      closedAt: undefined,
     }));
     setPrefsLoaded(true);
   }, [id]);
@@ -80,6 +88,8 @@ export function TradeFormPage() {
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
+
+  const hasOperations = (form.operations?.length ?? 0) > 0;
 
   const pnlEstimate = useMemo(
     () =>
@@ -113,6 +123,35 @@ export function TradeFormPage() {
     }
   };
 
+  const handleOperationsChange = (operations: TradeOperation[]) => {
+    setForm((prev) => {
+      const next = { ...prev, operations };
+      const firstOpen = getFirstOpenOperation(next);
+      const lastClose = getLastCloseOperation(next);
+      if (firstOpen) {
+        next.openedAt = firstOpen.executedAt;
+        next.entryPrice = firstOpen.price;
+        if (firstOpen.amount != null) next.marginAmount = firstOpen.amount;
+      }
+      if (lastClose) {
+        next.closedAt = lastClose.executedAt;
+        next.exitPrice = lastClose.price;
+      }
+      return next;
+    });
+  };
+
+  const handleCloseOperationSaved = () => {
+    if (wasClosed || form.status === 'closed') return;
+    if (confirm('已添加平仓操作，是否将订单状态设为「已平仓」？')) {
+      setForm((prev) => ({
+        ...prev,
+        status: 'closed',
+        closedAt: getLastCloseOperation(prev)?.executedAt ?? Date.now(),
+      }));
+    }
+  };
+
   const emotionalOptions = (Object.entries(EMOTIONAL_TAG_LABELS) as [EmotionalTag, string][])
     .filter(([v]) => v !== 'none')
     .map(([value, label]) => ({ value, label }));
@@ -139,6 +178,7 @@ export function TradeFormPage() {
       persistPrefs();
       const payload = {
         ...form,
+        operations: form.operations ?? [],
         closedAt: form.status === 'closed' ? (form.closedAt ?? Date.now()) : undefined,
       };
 
@@ -158,6 +198,8 @@ export function TradeFormPage() {
     return <div className="py-20 text-center text-[var(--color-muted)]">加载中…</div>;
   }
 
+  const opsReadOnly = wasClosed || form.status === 'closed';
+
   return (
     <div className="page-container max-w-2xl space-y-6">
       <div>
@@ -172,13 +214,13 @@ export function TradeFormPage() {
         </h1>
         <p className="page-subtitle mt-1">
           {form.status === 'open'
-            ? '进行中订单可填写部分复盘，平仓后切换为「已平仓」'
-            : '平仓后尽快填写，保持判断清晰'}
+            ? '进行中可记录多次加减仓（做T），平仓后操作记录只读'
+            : '已平仓订单：操作明细只读，可继续完善整体复盘'}
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
-        <FormSection title="订单信息" step="01">
+        <FormSection title="仓位总览" step="01">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="交易所">
               <Select value={form.exchange} onChange={(e) => set('exchange', e.target.value)}>
@@ -234,46 +276,6 @@ export function TradeFormPage() {
               )}
             </div>
 
-            <Field label="开仓时间">
-              <Input
-                type="datetime-local"
-                value={toLocalDatetime(form.openedAt)}
-                onChange={(e) => set('openedAt', fromLocalDatetime(e.target.value))}
-              />
-            </Field>
-
-            {form.status === 'closed' && (
-              <Field label="平仓时间">
-                <Input
-                  type="datetime-local"
-                  value={form.closedAt ? toLocalDatetime(form.closedAt) : toLocalDatetime(Date.now())}
-                  onChange={(e) => set('closedAt', fromLocalDatetime(e.target.value))}
-                />
-              </Field>
-            )}
-
-            <Field label="入场价">
-              <Input
-                type="number"
-                step="any"
-                value={form.entryPrice || ''}
-                onChange={(e) => set('entryPrice', parseFloat(e.target.value) || 0)}
-              />
-            </Field>
-
-            {form.status === 'closed' && (
-              <Field label="出场价">
-                <Input
-                  type="number"
-                  step="any"
-                  value={form.exitPrice ?? ''}
-                  onChange={(e) =>
-                    set('exitPrice', e.target.value ? parseFloat(e.target.value) : undefined)
-                  }
-                />
-              </Field>
-            )}
-
             <div className="sm:col-span-2">
               <TileRadioGroup
                 label="保证金单位"
@@ -290,54 +292,90 @@ export function TradeFormPage() {
               />
             </div>
 
-            <Field label={formatMarginLabel(form.symbol, form.marginUnit ?? 'usdt')}>
-              <Input
-                type="number"
-                step="any"
-                value={form.marginAmount ?? ''}
-                onChange={(e) =>
-                  set('marginAmount', e.target.value ? parseFloat(e.target.value) : undefined)
-                }
-                placeholder={form.marginUnit === 'coin' ? '例：40' : '例：100'}
-              />
-            </Field>
-
             <Field label="杠杆" hint="可输入或拖动滑块，最高 200 倍">
               <LeverageInput value={form.leverage} onChange={(v) => set('leverage', v)} />
             </Field>
 
-            {form.status === 'closed' && (
-              <div className="sm:col-span-2 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Field label="实际盈亏 (USDT)" hint="请以交易所结算为准">
-                    <Input
-                      type="number"
-                      step="any"
-                      value={form.pnlUsdt ?? ''}
-                      onChange={(e) =>
-                        set('pnlUsdt', e.target.value ? parseFloat(e.target.value) : undefined)
-                      }
-                    />
-                  </Field>
-
-                  <Field label="实际盈亏 (%)">
-                    <Input
-                      type="number"
-                      step="any"
-                      value={form.pnlPercent ?? ''}
-                      onChange={(e) =>
-                        set('pnlPercent', e.target.value ? parseFloat(e.target.value) : undefined)
-                      }
-                    />
-                  </Field>
-                </div>
-                <PnlReferenceHint estimate={pnlEstimate} />
-              </div>
+            {!hasOperations && (
+              <Field label={formatMarginLabel(form.symbol, form.marginUnit ?? 'usdt')}>
+                <Input
+                  type="number"
+                  step="any"
+                  value={form.marginAmount ?? ''}
+                  onChange={(e) =>
+                    set('marginAmount', e.target.value ? parseFloat(e.target.value) : undefined)
+                  }
+                  placeholder={form.marginUnit === 'coin' ? '例：40' : '例：100'}
+                />
+              </Field>
             )}
           </div>
         </FormSection>
 
-        <FormSection title="判断条件" step="02">
+        {!hasOperations && (
+          <FormSection title="单笔价格" step="02">
+            <p className="text-xs text-[var(--color-muted)] -mt-1 mb-2">
+              未使用操作记录时，可继续用下方字段快速记一笔
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="开仓时间">
+                <Input
+                  type="datetime-local"
+                  value={toLocalDatetime(form.openedAt)}
+                  onChange={(e) => set('openedAt', fromLocalDatetime(e.target.value))}
+                />
+              </Field>
+
+              {form.status === 'closed' && (
+                <Field label="平仓时间">
+                  <Input
+                    type="datetime-local"
+                    value={form.closedAt ? toLocalDatetime(form.closedAt) : toLocalDatetime(Date.now())}
+                    onChange={(e) => set('closedAt', fromLocalDatetime(e.target.value))}
+                  />
+                </Field>
+              )}
+
+              <Field label="入场价">
+                <Input
+                  type="number"
+                  step="any"
+                  value={form.entryPrice || ''}
+                  onChange={(e) => set('entryPrice', parseFloat(e.target.value) || 0)}
+                />
+              </Field>
+
+              {form.status === 'closed' && (
+                <Field label="出场价">
+                  <Input
+                    type="number"
+                    step="any"
+                    value={form.exitPrice ?? ''}
+                    onChange={(e) =>
+                      set('exitPrice', e.target.value ? parseFloat(e.target.value) : undefined)
+                    }
+                  />
+                </Field>
+              )}
+            </div>
+          </FormSection>
+        )}
+
+        <FormSection title="操作记录" step={hasOperations ? '02' : '03'}>
+          <p className="text-xs text-[var(--color-muted)] -mt-1 mb-2">
+            记录每次开仓、加仓、减仓、平仓；每笔可单独写复盘与贴图
+          </p>
+          <TradeOperationsEditor
+            operations={form.operations ?? []}
+            onChange={handleOperationsChange}
+            marginUnit={form.marginUnit ?? 'usdt'}
+            symbol={form.symbol}
+            readOnly={opsReadOnly}
+            onCloseOperationSaved={handleCloseOperationSaved}
+          />
+        </FormSection>
+
+        <FormSection title="判断条件" step={hasOperations ? '03' : '04'}>
           <Field label="入场理由标签">
             <JudgmentTagSelect
               selected={form.judgmentTags}
@@ -353,7 +391,7 @@ export function TradeFormPage() {
           </Field>
         </FormSection>
 
-        <FormSection title="止盈止损" step="03">
+        <FormSection title="止盈止损" step={hasOperations ? '04' : '05'}>
           <div className="space-y-3">
             <Toggle checked={form.hasStopLoss} onChange={(v) => set('hasStopLoss', v)} label="设置了止损" />
             {form.hasStopLoss && (
@@ -395,7 +433,7 @@ export function TradeFormPage() {
           </div>
         </FormSection>
 
-        <FormSection title="行为复盘" step="04">
+        <FormSection title="整体复盘" step={hasOperations ? '05' : '06'}>
           <div className="space-y-4">
             <Toggle
               checked={form.isPlanned}
@@ -424,6 +462,31 @@ export function TradeFormPage() {
               onChange={(v) => set('selfScore', v)}
               label="过程自评（1=很差，5=很好）"
             />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="整体盈亏 (USDT)" hint="整笔持仓合计，以交易所为准">
+                <Input
+                  type="number"
+                  step="any"
+                  value={form.pnlUsdt ?? ''}
+                  onChange={(e) =>
+                    set('pnlUsdt', e.target.value ? parseFloat(e.target.value) : undefined)
+                  }
+                />
+              </Field>
+              <Field label="整体盈亏 (%)">
+                <Input
+                  type="number"
+                  step="any"
+                  value={form.pnlPercent ?? ''}
+                  onChange={(e) =>
+                    set('pnlPercent', e.target.value ? parseFloat(e.target.value) : undefined)
+                  }
+                />
+              </Field>
+            </div>
+            {!hasOperations && form.status === 'closed' && <PnlReferenceHint estimate={pnlEstimate} />}
+
             <Field label="复盘笔记">
               <Textarea
                 value={form.reviewNote}
@@ -434,7 +497,10 @@ export function TradeFormPage() {
           </div>
         </FormSection>
 
-        <FormSection title="截图" step="05">
+        <FormSection title="总览截图" step={hasOperations ? '06' : '07'}>
+          <p className="text-xs text-[var(--color-muted)] -mt-1 mb-2">
+            整笔仓位相关截图；单次加减仓截图请加在对应操作里
+          </p>
           <ImageUploader tradeId={tradeId} />
         </FormSection>
 

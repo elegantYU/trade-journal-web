@@ -25,13 +25,24 @@ export async function importExcelFile(file: File): Promise<ImportStats> {
       }
       const existing = await db.trades.get(incoming.id);
       if (existing) {
+        const existingOps = Array.isArray(existing.operations) ? existing.operations : [];
+        const incomingOps = incoming.operations ?? [];
+        const mergedOps = incomingOps.map((op) => {
+          const prev = existingOps.find((o) => o.id === op.id);
+          return prev ? { ...op, imageIds: prev.imageIds ?? [] } : { ...op, imageIds: [] };
+        });
         await db.trades.put({
           ...incoming,
           imageIds: existing.imageIds,
+          operations: mergedOps.length ? mergedOps : existingOps,
         });
         stats.tradesUpdated++;
       } else {
-        await db.trades.put({ ...incoming, imageIds: [] });
+        await db.trades.put({
+          ...incoming,
+          imageIds: [],
+          operations: (incoming.operations ?? []).map((op) => ({ ...op, imageIds: [] })),
+        });
         stats.tradesAdded++;
       }
     }
