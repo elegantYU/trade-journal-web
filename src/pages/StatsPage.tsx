@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DATA_IMPORTED_EVENT } from '@/components/DataMenu';
+import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
 import { tradeRepo } from '@/services/repository';
 import type { StatsPeriod } from '@/utils/stats';
 import { computePeriodStats, periodLabel } from '@/utils/stats';
-import { pnlClass } from '@/utils/format';
+import { formatPercent, pnlClass } from '@/utils/format';
 
 const PERIODS: StatsPeriod[] = [7, 30, 0];
 
 export function StatsPage() {
+  const { hideAmounts } = usePnlPrivacy();
   const [period, setPeriod] = useState<StatsPeriod>(30);
   const [trades, setTrades] = useState<Awaited<ReturnType<typeof tradeRepo.getAll>>>([]);
   const [loading, setLoading] = useState(true);
@@ -69,13 +71,35 @@ export function StatsPage() {
               value={`${stats.winRate}%`}
               sub={`${stats.winCount}胜 ${stats.lossCount}负`}
             />
-            <MetricCard
-              label="盈亏"
-              value={stats.totalPnl >= 0 ? `+${stats.totalPnl}` : String(stats.totalPnl)}
-              unit="U"
-              valueClass={pnlClass(stats.totalPnl)}
-            />
-            <MetricCard label="均笔盈亏" value={String(stats.avgPnl)} unit="U" valueClass={pnlClass(stats.avgPnl)} />
+            {hideAmounts ? (
+              <MetricCard
+                label="均笔盈亏%"
+                value={
+                  stats.avgPnlPercent == null
+                    ? '—'
+                    : `${stats.avgPnlPercent >= 0 ? '+' : ''}${stats.avgPnlPercent}`
+                }
+                unit={stats.avgPnlPercent != null ? '%' : undefined}
+                valueClass={pnlClass(stats.avgPnlPercent)}
+              />
+            ) : (
+              <MetricCard
+                label="盈亏"
+                value={stats.totalPnl >= 0 ? `+${stats.totalPnl}` : String(stats.totalPnl)}
+                unit="U"
+                valueClass={pnlClass(stats.totalPnl)}
+              />
+            )}
+            {hideAmounts ? (
+              <MetricCard label="胜/负" value={`${stats.winCount}/${stats.lossCount}`} />
+            ) : (
+              <MetricCard
+                label="均笔盈亏"
+                value={String(stats.avgPnl)}
+                unit="U"
+                valueClass={pnlClass(stats.avgPnl)}
+              />
+            )}
           </div>
 
           <section className="glass-card p-5 space-y-4">
@@ -104,7 +128,7 @@ export function StatsPage() {
                       <th className="pb-2 pr-3 font-medium">理由</th>
                       <th className="pb-2 pr-3 font-medium">笔数</th>
                       <th className="pb-2 pr-3 font-medium">胜率</th>
-                      <th className="pb-2 font-medium">累计盈亏</th>
+                      <th className="pb-2 font-medium">{hideAmounts ? '均笔%' : '累计盈亏'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -113,8 +137,16 @@ export function StatsPage() {
                         <td className="py-2.5 pr-3">{row.label}</td>
                         <td className="py-2.5 pr-3 font-mono">{row.count}</td>
                         <td className="py-2.5 pr-3 font-mono">{row.winRate}%</td>
-                        <td className={`py-2.5 font-mono ${pnlClass(row.totalPnl)}`}>
-                          {row.totalPnl >= 0 ? `+${row.totalPnl}` : row.totalPnl} U
+                        <td
+                          className={`py-2.5 font-mono ${
+                            hideAmounts ? pnlClass(row.avgPnlPercent) : pnlClass(row.totalPnl)
+                          }`}
+                        >
+                          {hideAmounts
+                            ? row.avgPnlPercent == null
+                              ? '—'
+                              : formatPercent(row.avgPnlPercent)
+                            : `${row.totalPnl >= 0 ? `+${row.totalPnl}` : row.totalPnl} U`}
                         </td>
                       </tr>
                     ))}

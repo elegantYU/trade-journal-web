@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { AssetLogo } from '@/components/AssetLogo';
+import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
 import type { TradeRecord } from '@/types';
 import {
   formatPnl,
@@ -17,6 +18,7 @@ interface TradeCardProps {
 }
 
 export function TradeCard({ trade }: TradeCardProps) {
+  const { hideAmounts } = usePnlPrivacy();
   const time = getTradeDisplayTime(trade);
   const sideColor = trade.side === 'long' ? 'text-[var(--color-long)]' : 'text-[var(--color-short)]';
   const opCount = trade.operations?.length ?? 0;
@@ -73,13 +75,25 @@ export function TradeCard({ trade }: TradeCardProps) {
         </div>
 
         <div className="text-right shrink-0">
-          <div className={`font-mono text-sm font-medium ${pnlClass(trade.pnlUsdt)}`}>
-            {formatPnl(trade.pnlUsdt)}
-          </div>
-          {trade.pnlPercent != null && (
-            <div className={`font-mono text-xs ${pnlClass(trade.pnlPercent)}`}>
-              {formatPercent(trade.pnlPercent)}
-            </div>
+          {hideAmounts ? (
+            trade.pnlPercent != null ? (
+              <div className={`font-mono text-sm font-medium ${pnlClass(trade.pnlPercent)}`}>
+                {formatPercent(trade.pnlPercent)}
+              </div>
+            ) : (
+              <div className="font-mono text-sm text-[var(--color-muted)]">—</div>
+            )
+          ) : (
+            <>
+              <div className={`font-mono text-sm font-medium ${pnlClass(trade.pnlUsdt)}`}>
+                {formatPnl(trade.pnlUsdt)}
+              </div>
+              {trade.pnlPercent != null && (
+                <div className={`font-mono text-xs ${pnlClass(trade.pnlPercent)}`}>
+                  {formatPercent(trade.pnlPercent)}
+                </div>
+              )}
+            </>
           )}
           {trade.selfScore != null && (
             <div className="mt-1 text-[10px] text-[var(--color-muted)]">自评 {trade.selfScore}/5</div>

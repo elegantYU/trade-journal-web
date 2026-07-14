@@ -12,6 +12,8 @@ export interface TagStats {
   losses: number;
   winRate: number;
   totalPnl: number;
+  /** 有填写盈亏%的均值；无则 undefined */
+  avgPnlPercent?: number;
 }
 
 export interface PeriodStats {
@@ -22,6 +24,8 @@ export interface PeriodStats {
   winRate: number;
   totalPnl: number;
   avgPnl: number;
+  /** 有填写盈亏%的均值；无则 undefined */
+  avgPnlPercent?: number;
   emotionalCount: number;
   emotionalRate: number;
   plannedCount: number;
@@ -61,9 +65,13 @@ export function computePeriodStats(trades: TradeRecord[], days: StatsPeriod): Pe
   const stopLossFollowed = closed.filter((t) => t.followedStopLoss === true);
   const reviewed = closed.filter((t) => t.selfScore != null || t.reviewNote.trim());
   const totalPnl = closed.reduce((s, t) => s + (t.pnlUsdt ?? 0), 0);
+  const withPct = closed.filter((t) => t.pnlPercent != null);
+  const avgPnlPercent = withPct.length
+    ? Math.round((withPct.reduce((s, t) => s + (t.pnlPercent ?? 0), 0) / withPct.length) * 100) / 100
+    : undefined;
 
   const labelMap = buildJudgmentLabelMap();
-  const tagMap = new Map<string, TagStats>();
+  const tagMap = new Map<string, TagStats & { pctSum: number; pctCount: number }>();
 
   for (const t of closed) {
     const tags = t.judgmentTags.length ? t.judgmentTags : ['other'];
@@ -78,21 +86,29 @@ export function computePeriodStats(trades: TradeRecord[], days: StatsPeriod): Pe
           losses: 0,
           winRate: 0,
           totalPnl: 0,
+          pctSum: 0,
+          pctCount: 0,
         };
         tagMap.set(tag, stat);
       }
       stat.count++;
       stat.totalPnl += t.pnlUsdt ?? 0;
+      if (t.pnlPercent != null) {
+        stat.pctSum += t.pnlPercent;
+        stat.pctCount++;
+      }
       if (isWin(t)) stat.wins++;
       if (isLoss(t)) stat.losses++;
     }
   }
 
   const tagBreakdown = [...tagMap.values()]
-    .map((s) => ({
+    .map(({ pctSum, pctCount, ...s }) => ({
       ...s,
       totalPnl: Math.round(s.totalPnl * 100) / 100,
       winRate: s.wins + s.losses > 0 ? Math.round((s.wins / (s.wins + s.losses)) * 100) : 0,
+      avgPnlPercent:
+        pctCount > 0 ? Math.round((pctSum / pctCount) * 100) / 100 : undefined,
     }))
     .sort((a, b) => b.count - a.count);
 
@@ -104,6 +120,7 @@ export function computePeriodStats(trades: TradeRecord[], days: StatsPeriod): Pe
     winRate: wins.length + losses.length > 0 ? Math.round((wins.length / (wins.length + losses.length)) * 100) : 0,
     totalPnl: Math.round(totalPnl * 100) / 100,
     avgPnl: withPnl.length ? Math.round((totalPnl / withPnl.length) * 100) / 100 : 0,
+    avgPnlPercent,
     emotionalCount: emotional.length,
     emotionalRate: closed.length ? Math.round((emotional.length / closed.length) * 100) : 0,
     plannedCount: planned.length,

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ImageUploader } from '@/components/ImageUploader';
 import { PnlReferenceHint } from '@/components/PnlReferenceHint';
 import { Button } from '@/components/ui/Button';
+import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
 import { tradeRepo } from '@/services/repository';
 import type { TradeOperation, TradeRecord } from '@/types';
 import { EMOTIONAL_TAG_LABELS, TRADE_OPERATION_TYPE_LABELS } from '@/types';
@@ -20,6 +21,7 @@ import { sortOperations } from '@/utils/trade-operations';
 export function TradeDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { hideAmounts } = usePnlPrivacy();
   const [trade, setTrade] = useState<TradeRecord | null>(null);
 
   useEffect(() => {
@@ -71,13 +73,25 @@ export function TradeDetailPage() {
           </div>
         </div>
         <div className="text-right">
-          <div className={`font-mono text-xl font-semibold ${pnlClass(trade.pnlUsdt)}`}>
-            {formatPnl(trade.pnlUsdt)}
-          </div>
-          {trade.pnlPercent != null && (
-            <div className={`font-mono text-sm ${pnlClass(trade.pnlPercent)}`}>
-              {formatPercent(trade.pnlPercent)}
-            </div>
+          {hideAmounts ? (
+            trade.pnlPercent != null ? (
+              <div className={`font-mono text-xl font-semibold ${pnlClass(trade.pnlPercent)}`}>
+                {formatPercent(trade.pnlPercent)}
+              </div>
+            ) : (
+              <div className="font-mono text-xl text-[var(--color-muted)]">—</div>
+            )
+          ) : (
+            <>
+              <div className={`font-mono text-xl font-semibold ${pnlClass(trade.pnlUsdt)}`}>
+                {formatPnl(trade.pnlUsdt)}
+              </div>
+              {trade.pnlPercent != null && (
+                <div className={`font-mono text-sm ${pnlClass(trade.pnlPercent)}`}>
+                  {formatPercent(trade.pnlPercent)}
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -108,7 +122,7 @@ export function TradeDetailPage() {
         <Section title="操作时间线">
           <div className="space-y-3">
             {operations.map((op) => (
-              <OperationTimelineItem key={op.id} op={op} />
+              <OperationTimelineItem key={op.id} op={op} hideAmounts={hideAmounts} />
             ))}
           </div>
         </Section>
@@ -185,7 +199,7 @@ export function TradeDetailPage() {
   );
 }
 
-function OperationTimelineItem({ op }: { op: TradeOperation }) {
+function OperationTimelineItem({ op, hideAmounts }: { op: TradeOperation; hideAmounts: boolean }) {
   return (
     <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-3 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -197,7 +211,7 @@ function OperationTimelineItem({ op }: { op: TradeOperation }) {
       <p className="text-sm font-mono text-[var(--color-text)]">
         价格 {op.price}
         {op.amount != null && ` · 数量 ${op.amount}`}
-        {op.pnlUsdt != null && (
+        {!hideAmounts && op.pnlUsdt != null && (
           <span className={`ml-2 ${pnlClass(op.pnlUsdt)}`}>{formatPnl(op.pnlUsdt)}</span>
         )}
       </p>

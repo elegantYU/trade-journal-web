@@ -5,6 +5,7 @@ import { zhCN } from 'date-fns/locale';
 import { TradeCard } from '@/components/TradeCard';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, ScorePicker, Textarea } from '@/components/ui/Form';
+import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
 import { dailyReviewRepo, tradeRepo } from '@/services/repository';
 import type { TradeRecord } from '@/types';
 import { computeStats, emptyDailyReview, todayKey } from '@/utils/format';
@@ -12,6 +13,7 @@ import { computeStats, emptyDailyReview, todayKey } from '@/utils/format';
 export function ReviewEditPage() {
   const { date: dateParam } = useParams<{ date: string }>();
   const navigate = useNavigate();
+  const { hideAmounts } = usePnlPrivacy();
   const selectedDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : todayKey();
 
   const [form, setForm] = useState(emptyDailyReview(selectedDate));
@@ -56,6 +58,10 @@ export function ReviewEditPage() {
   }
 
   const dayStats = computeStats(trades);
+  const withPct = trades.filter((t) => t.status === 'closed' && t.pnlPercent != null);
+  const dayAvgPct = withPct.length
+    ? withPct.reduce((s, t) => s + (t.pnlPercent ?? 0), 0) / withPct.length
+    : undefined;
   const dateLabel = format(parseISO(selectedDate), 'M月d日 EEEE', { locale: zhCN });
   const isToday = selectedDate === todayKey();
 
@@ -81,9 +87,17 @@ export function ReviewEditPage() {
         <div className="grid grid-cols-3 gap-4">
           <MiniStat label="交易笔数" value={String(trades.length)} />
           <MiniStat
-            label="当日盈亏"
-            value={dayStats.totalPnl >= 0 ? `+${dayStats.totalPnl.toFixed(1)}` : dayStats.totalPnl.toFixed(1)}
-            unit="U"
+            label={hideAmounts ? '均笔盈亏%' : '当日盈亏'}
+            value={
+              hideAmounts
+                ? dayAvgPct == null
+                  ? '—'
+                  : `${dayAvgPct >= 0 ? '+' : ''}${dayAvgPct.toFixed(1)}`
+                : dayStats.totalPnl >= 0
+                  ? `+${dayStats.totalPnl.toFixed(1)}`
+                  : dayStats.totalPnl.toFixed(1)
+            }
+            unit={hideAmounts ? (dayAvgPct != null ? '%' : undefined) : 'U'}
           />
           <MiniStat label="情绪单" value={String(dayStats.emotionalCount)} />
         </div>

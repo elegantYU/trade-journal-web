@@ -57,7 +57,9 @@
 | Key | 用途 | 迁移注意 |
 |-----|------|----------|
 | `trade-journal-theme` | 主题 | 勿改键名 |
-| `trade-journal-last-form` | 表单偏好；曾含 `marginUsdt`，读时映射到 `marginAmount` | 改结构需兼容旧 JSON |
+| `trade-journal-hide-pnl-amounts` | `1`=隐藏 USDT 绝对盈亏仅显示%；缺省或 `0`=显示全部 | 仅 UI，可删键重置 |
+| `trade-journal-recent-symbols` | 交易对 MRU 列表 JSON `string[]` | 缺省可读 last-form.symbol |
+| `trade-journal-last-form` | 表单偏好；曾含 `marginUsdt`，读时映射到 `marginAmount`；保存时同步 push recent symbol | 改结构需兼容旧 JSON |
 | `trade-journal-custom-judgment-tags` | 自定义入场标签 | 删键则用户自定义标签丢失 |
 
 ## Excel 契约

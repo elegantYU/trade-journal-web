@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { DataMenu } from '@/components/DataMenu';
+import { HidePnlToggle } from '@/components/HidePnlToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ensureAssetCache } from '@/services/asset-logo-service';
 
@@ -65,6 +66,7 @@ export function Layout() {
                 </NavLink>
               </nav>
               <DataMenu />
+              <HidePnlToggle />
               <ThemeToggle />
             </div>
           </div>

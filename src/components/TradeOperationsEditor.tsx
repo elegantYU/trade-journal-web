@@ -4,6 +4,7 @@ import { ImageUploader } from '@/components/ImageUploader';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Textarea } from '@/components/ui/Form';
 import { TileRadioGroup } from '@/components/ui/TileRadio';
+import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
 import { imageRepo, tradeRepo } from '@/services/repository';
 import type { MarginUnit, TradeOperation, TradeOperationType } from '@/types';
 import { TRADE_OPERATION_TYPE_LABELS } from '@/types';
@@ -36,9 +37,9 @@ function fromLocalDatetime(s: string): number {
 function amountLabel(unit: MarginUnit, symbol: string): string {
   if (unit === 'coin') {
     const base = extractBaseAsset(symbol);
-    return base ? `数量 (${base})` : '数量 (币种)';
+    return base ? `数量 (${base})` : '数量';
   }
-  return '数量 / 保证金 (USDT)';
+  return '保证金 (USDT)';
 }
 
 export function TradeOperationsEditor({
@@ -49,6 +50,7 @@ export function TradeOperationsEditor({
   readOnly = false,
   onCloseOperationSaved,
 }: TradeOperationsEditorProps) {
+  const { hideAmounts } = usePnlPrivacy();
   const sorted = useMemo(() => sortOperations(operations), [operations]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -180,7 +182,7 @@ export function TradeOperationsEditor({
                   <p className="mt-1.5 text-sm font-mono text-[var(--color-text)]">
                     价格 {op.price}
                     {op.amount != null && ` · 数量 ${op.amount}`}
-                    {op.pnlUsdt != null && (
+                    {!hideAmounts && op.pnlUsdt != null && (
                       <span className={`ml-2 ${pnlClass(op.pnlUsdt)}`}>{formatPnl(op.pnlUsdt)}</span>
                     )}
                   </p>

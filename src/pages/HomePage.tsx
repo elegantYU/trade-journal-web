@@ -7,12 +7,14 @@ import { ReviewCard } from '@/components/ReviewCard';
 import { TradeCard } from '@/components/TradeCard';
 import { YesterdayRuleBanner } from '@/components/YesterdayRuleBanner';
 import { Button } from '@/components/ui/Button';
+import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
 import { dailyReviewRepo, tradeRepo } from '@/services/repository';
 import type { DailyReview, RuleFollowed, TradeRecord } from '@/types';
 import { computeStats, emptyDailyReview, isToday, todayKey, yesterdayKey } from '@/utils/format';
 import { needsTradeReview } from '@/utils/trade-calc';
 
 export function HomePage() {
+  const { hideAmounts } = usePnlPrivacy();
   const [trades, setTrades] = useState<TradeRecord[]>([]);
   const [todayReview, setTodayReview] = useState<DailyReview | undefined>();
   const [yesterdayReview, setYesterdayReview] = useState<DailyReview | undefined>();
@@ -37,6 +39,10 @@ export function HomePage() {
   const stats = computeStats(trades);
   const recent = trades.slice(0, 5);
   const unreviewed = trades.filter(needsTradeReview);
+  const withPct = trades.filter((t) => t.status === 'closed' && t.pnlPercent != null);
+  const homeAvgPct = withPct.length
+    ? withPct.reduce((s, t) => s + (t.pnlPercent ?? 0), 0) / withPct.length
+    : undefined;
 
   const today = format(new Date(), 'M月d日 EEEE', { locale: zhCN });
   const yesterdayRule = yesterdayReview?.tomorrowRule?.trim();
@@ -87,10 +93,28 @@ export function HomePage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <StatCard label="今日交易" value={String(todayTrades.length)} />
         <StatCard
-          label="累计盈亏"
-          value={stats.totalPnl >= 0 ? `+${stats.totalPnl.toFixed(0)}` : stats.totalPnl.toFixed(0)}
-          unit="U"
-          valueClass={stats.totalPnl >= 0 ? 'text-profit' : 'text-loss'}
+          label={hideAmounts ? '均笔盈亏%' : '累计盈亏'}
+          value={
+            hideAmounts
+              ? homeAvgPct == null
+                ? '—'
+                : `${homeAvgPct >= 0 ? '+' : ''}${homeAvgPct.toFixed(1)}`
+              : stats.totalPnl >= 0
+                ? `+${stats.totalPnl.toFixed(0)}`
+                : stats.totalPnl.toFixed(0)
+          }
+          unit={hideAmounts ? (homeAvgPct != null ? '%' : undefined) : 'U'}
+          valueClass={
+            hideAmounts
+              ? homeAvgPct == null
+                ? 'text-[var(--color-text)]'
+                : homeAvgPct >= 0
+                  ? 'text-profit'
+                  : 'text-loss'
+              : stats.totalPnl >= 0
+                ? 'text-profit'
+                : 'text-loss'
+          }
         />
         <StatCard label="情绪单占比" value={String(stats.emotionalRate)} unit="%" />
         <StatCard label="复盘完成率" value={String(stats.reviewRate)} unit="%" />
