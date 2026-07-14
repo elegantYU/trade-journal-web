@@ -21,7 +21,11 @@ import {
   type TradeStatus,
 } from '@/types';
 import { emptyTradeDraft } from '@/utils/format';
-import { computeAutoPnl, formatMarginLabel } from '@/utils/trade-calc';
+import {
+  applyManualPnlSignCorrection,
+  computeAutoPnl,
+  formatMarginLabel,
+} from '@/utils/trade-calc';
 import {
   getFirstOpenOperation,
   getLastCloseOperation,
@@ -51,6 +55,7 @@ export function TradeFormPage() {
   const [wasClosed, setWasClosed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [prefsLoaded, setPrefsLoaded] = useState(isEdit);
+  const [pnlSignCorrected, setPnlSignCorrected] = useState(false);
 
   useEffect(() => {
     if (id) {
@@ -152,6 +157,49 @@ export function TradeFormPage() {
     }
   };
 
+  const pnlCalcInput = useMemo(
+    () => ({
+      side: form.side,
+      entryPrice: form.entryPrice,
+      exitPrice: form.exitPrice,
+      quantity: form.quantity,
+      marginAmount: form.marginAmount,
+      marginUnit: form.marginUnit,
+      leverage: form.leverage,
+      symbol: form.symbol,
+    }),
+    [
+      form.side,
+      form.entryPrice,
+      form.exitPrice,
+      form.quantity,
+      form.marginAmount,
+      form.marginUnit,
+      form.leverage,
+      form.symbol,
+    ],
+  );
+
+  const correctPnlSign = (partial?: { pnlUsdt?: number; pnlPercent?: number }) => {
+    const estimate = computeAutoPnl(pnlCalcInput);
+    const result = applyManualPnlSignCorrection(
+      {
+        pnlUsdt: partial?.pnlUsdt !== undefined ? partial.pnlUsdt : form.pnlUsdt,
+        pnlPercent: partial?.pnlPercent !== undefined ? partial.pnlPercent : form.pnlPercent,
+      },
+      estimate,
+      pnlCalcInput,
+    );
+    if (!result.corrected) return result;
+    setForm((prev) => ({
+      ...prev,
+      pnlUsdt: result.pnlUsdt,
+      pnlPercent: result.pnlPercent,
+    }));
+    setPnlSignCorrected(true);
+    return result;
+  };
+
   const emotionalOptions = (Object.entries(EMOTIONAL_TAG_LABELS) as [EmotionalTag, string][])
     .filter(([v]) => v !== 'none')
     .map(([value, label]) => ({ value, label }));
@@ -173,11 +221,20 @@ export function TradeFormPage() {
       return;
     }
 
+    const corrected = applyManualPnlSignCorrection(
+      { pnlUsdt: form.pnlUsdt, pnlPercent: form.pnlPercent },
+      computeAutoPnl(pnlCalcInput),
+      pnlCalcInput,
+    );
+    if (corrected.corrected) setPnlSignCorrected(true);
+
     setSaving(true);
     try {
       persistPrefs();
       const payload = {
         ...form,
+        pnlUsdt: corrected.pnlUsdt,
+        pnlPercent: corrected.pnlPercent,
         operations: form.operations ?? [],
         closedAt: form.status === 'closed' ? (form.closedAt ?? Date.now()) : undefined,
       };
@@ -469,9 +526,15 @@ export function TradeFormPage() {
                   type="number"
                   step="any"
                   value={form.pnlUsdt ?? ''}
-                  onChange={(e) =>
-                    set('pnlUsdt', e.target.value ? parseFloat(e.target.value) : undefined)
-                  }
+                  onChange={(e) => {
+                    setPnlSignCorrected(false);
+                    set('pnlUsdt', e.target.value ? parseFloat(e.target.value) : undefined);
+                  }}
+                  onBlur={(e) => {
+                    const raw = e.target.value ? parseFloat(e.target.value) : undefined;
+                    if (raw == null || Number.isNaN(raw)) return;
+                    correctPnlSign({ pnlUsdt: raw });
+                  }}
                 />
               </Field>
               <Field label="整体盈亏 (%)">
@@ -479,13 +542,24 @@ export function TradeFormPage() {
                   type="number"
                   step="any"
                   value={form.pnlPercent ?? ''}
-                  onChange={(e) =>
-                    set('pnlPercent', e.target.value ? parseFloat(e.target.value) : undefined)
-                  }
+                  onChange={(e) => {
+                    setPnlSignCorrected(false);
+                    set('pnlPercent', e.target.value ? parseFloat(e.target.value) : undefined);
+                  }}
+                  onBlur={(e) => {
+                    const raw = e.target.value ? parseFloat(e.target.value) : undefined;
+                    if (raw == null || Number.isNaN(raw)) return;
+                    correctPnlSign({ pnlPercent: raw });
+                  }}
                 />
               </Field>
             </div>
-            {!hasOperations && form.status === 'closed' && <PnlReferenceHint estimate={pnlEstimate} />}
+            {form.status === 'closed' && <PnlReferenceHint estimate={pnlEstimate} />}
+            {pnlSignCorrected && (
+              <p className="text-xs text-[var(--color-accent)]">
+                已根据价差估算自动补上亏损负号，并重算对应百分比
+              </p>
+            )}
 
             <Field label="复盘笔记">
               <Textarea

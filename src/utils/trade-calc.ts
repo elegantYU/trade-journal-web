@@ -33,16 +33,65 @@ export function resolveQuantity(input: PnlInput): number | undefined {
   return (marginAmount * lev) / entryPrice;
 }
 
-function computePnlPercent(pnlUsdt: number, input: PnlInput): number | undefined {
+function resolveCollateralUsdt(input: PnlInput): number | undefined {
   const { marginAmount, marginUnit = 'usdt', leverage, entryPrice } = input;
-  if (marginUnit === 'usdt' && marginAmount && marginAmount > 0) {
-    return (pnlUsdt / marginAmount) * 100;
-  }
-  if (marginUnit === 'coin' && marginAmount && marginAmount > 0 && entryPrice > 0) {
-    const collateralUsdt = (marginAmount * entryPrice) / (leverage && leverage > 0 ? leverage : 1);
-    if (collateralUsdt > 0) return (pnlUsdt / collateralUsdt) * 100;
+  if (!marginAmount || marginAmount <= 0) return undefined;
+  if (marginUnit === 'usdt') return marginAmount;
+  if (marginUnit === 'coin' && entryPrice > 0) {
+    return (marginAmount * entryPrice) / (leverage && leverage > 0 ? leverage : 1);
   }
   return undefined;
+}
+
+function computePnlPercent(pnlUsdt: number, input: PnlInput): number | undefined {
+  const collateral = resolveCollateralUsdt(input);
+  if (collateral == null || collateral <= 0) return undefined;
+  return (pnlUsdt / collateral) * 100;
+}
+
+function computePnlUsdtFromPercent(pnlPercent: number, input: PnlInput): number | undefined {
+  const collateral = resolveCollateralUsdt(input);
+  if (collateral == null || collateral <= 0) return undefined;
+  return (pnlPercent / 100) * collateral;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * 参考估算为亏损时，若用户漏填负号（填了正数），自动改成负数，并按保证金重算另一侧。
+ * 仅在估算明确为负时生效；不会改用户有意填写的负数。
+ */
+export function applyManualPnlSignCorrection(
+  manual: { pnlUsdt?: number; pnlPercent?: number },
+  estimate: AutoPnlEstimate,
+  input: PnlInput,
+): { pnlUsdt?: number; pnlPercent?: number; corrected: boolean } {
+  const estimateIsLoss =
+    (estimate.pnlUsdt != null && estimate.pnlUsdt < 0) ||
+    (estimate.pnlUsdt == null && estimate.pnlPercent != null && estimate.pnlPercent < 0);
+
+  if (!estimateIsLoss) {
+    return { pnlUsdt: manual.pnlUsdt, pnlPercent: manual.pnlPercent, corrected: false };
+  }
+
+  let { pnlUsdt, pnlPercent } = manual;
+  let corrected = false;
+
+  if (pnlUsdt != null && pnlUsdt > 0) {
+    pnlUsdt = -pnlUsdt;
+    corrected = true;
+    const pct = computePnlPercent(pnlUsdt, input);
+    if (pct != null) pnlPercent = round2(pct);
+  } else if (pnlPercent != null && pnlPercent > 0) {
+    pnlPercent = -pnlPercent;
+    corrected = true;
+    const usdt = computePnlUsdtFromPercent(pnlPercent, input);
+    if (usdt != null) pnlUsdt = round2(usdt);
+  }
+
+  return { pnlUsdt, pnlPercent, corrected };
 }
 
 /** 按开平仓价差 × 仓位估算（仅供参考） */
