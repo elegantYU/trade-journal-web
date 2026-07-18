@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ImageUploader } from '@/components/ImageUploader';
+import { OpsLedgerSummary } from '@/components/OpsLedgerSummary';
 import { PnlReferenceHint } from '@/components/PnlReferenceHint';
 import { Button } from '@/components/ui/Button';
 import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
@@ -15,8 +16,10 @@ import {
   pnlClass,
   sideLabel,
 } from '@/utils/format';
+import { computeOpsLedger } from '@/utils/ops-ledger';
+import { extractBaseAsset } from '@/utils/symbol';
 import { formatMarginDisplay, computeAutoPnlFromTrade } from '@/utils/trade-calc';
-import { sortOperations } from '@/utils/trade-operations';
+import { getFirstOpenOperation, sortOperations } from '@/utils/trade-operations';
 
 export function TradeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +30,16 @@ export function TradeDetailPage() {
   useEffect(() => {
     if (id) tradeRepo.getById(id).then((t) => setTrade(t ?? null));
   }, [id]);
+
+  const ledger = useMemo(() => {
+    if (!trade) return null;
+    return computeOpsLedger({
+      operations: trade.operations ?? [],
+      side: trade.side,
+      marginUnit: trade.marginUnit,
+      leverage: trade.leverage,
+    });
+  }, [trade]);
 
   if (!trade) {
     return (
@@ -45,6 +58,9 @@ export function TradeDetailPage() {
   const pnlEstimate = computeAutoPnlFromTrade(trade);
   const operations = sortOperations(trade.operations ?? []);
   const hasOps = operations.length > 0;
+  const firstOpenId = getFirstOpenOperation(trade)?.id;
+  const qtyUnit =
+    (trade.marginUnit ?? 'usdt') === 'coin' ? extractBaseAsset(trade.symbol) || '币' : '仓位';
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -118,11 +134,18 @@ export function TradeDetailPage() {
         )}
       </Section>
 
-      {hasOps && (
+      {hasOps && ledger && (
         <Section title="操作时间线">
+          <OpsLedgerSummary ledger={ledger} qtyUnit={qtyUnit} />
           <div className="space-y-3">
             {operations.map((op) => (
-              <OperationTimelineItem key={op.id} op={op} hideAmounts={hideAmounts} />
+              <OperationTimelineItem
+                key={op.id}
+                op={op}
+                hideAmounts={hideAmounts}
+                isBase={op.id === firstOpenId}
+                estimate={ledger.opEstimates[op.id]}
+              />
             ))}
           </div>
         </Section>
@@ -199,13 +222,34 @@ export function TradeDetailPage() {
   );
 }
 
-function OperationTimelineItem({ op, hideAmounts }: { op: TradeOperation; hideAmounts: boolean }) {
+function OperationTimelineItem({
+  op,
+  hideAmounts,
+  isBase,
+  estimate,
+}: {
+  op: TradeOperation;
+  hideAmounts: boolean;
+  isBase?: boolean;
+  estimate?: number;
+}) {
   return (
-    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-3 space-y-2">
+    <div
+      className={`rounded-xl border p-3 space-y-2 ${
+        isBase
+          ? 'border-[var(--color-accent)]/25 bg-[var(--color-accent-glow)]/40'
+          : 'border-[var(--color-border)] bg-[var(--color-bg-elevated)]'
+      }`}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs px-2 py-0.5 rounded-md bg-[var(--color-accent-glow)] text-[var(--color-accent)] font-medium">
           {TRADE_OPERATION_TYPE_LABELS[op.type]}
         </span>
+        {isBase && (
+          <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--color-accent)] text-[var(--color-accent-on)] font-medium">
+            底仓
+          </span>
+        )}
         <span className="text-xs text-[var(--color-muted)] font-mono">{formatDateTime(op.executedAt)}</span>
       </div>
       <p className="text-sm font-mono text-[var(--color-text)]">
@@ -215,6 +259,11 @@ function OperationTimelineItem({ op, hideAmounts }: { op: TradeOperation; hideAm
           <span className={`ml-2 ${pnlClass(op.pnlUsdt)}`}>{formatPnl(op.pnlUsdt)}</span>
         )}
       </p>
+      {!hideAmounts && estimate != null && op.pnlUsdt == null && (
+        <p className={`text-[11px] font-mono ${pnlClass(estimate)}`}>
+          相对均价估算 {formatPnl(estimate)}
+        </p>
+      )}
       {op.note && (
         <p className="text-sm text-[var(--color-text-secondary)] whitespace-pre-wrap">{op.note}</p>
       )}

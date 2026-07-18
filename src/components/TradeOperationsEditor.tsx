@@ -1,22 +1,30 @@
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { ImageUploader } from '@/components/ImageUploader';
+import { OpsLedgerSummary } from '@/components/OpsLedgerSummary';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Textarea } from '@/components/ui/Form';
 import { TileRadioGroup } from '@/components/ui/TileRadio';
 import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
 import { imageRepo, tradeRepo } from '@/services/repository';
-import type { MarginUnit, TradeOperation, TradeOperationType } from '@/types';
+import type { MarginUnit, TradeOperation, TradeOperationType, TradeSide } from '@/types';
 import { TRADE_OPERATION_TYPE_LABELS } from '@/types';
 import { formatDateTime, formatPnl, emptyTradeOperation, pnlClass } from '@/utils/format';
+import {
+  computeOpsLedger,
+  estimateReducePnl,
+  wouldErodeBase,
+} from '@/utils/ops-ledger';
 import { extractBaseAsset } from '@/utils/symbol';
-import { sortOperations } from '@/utils/trade-operations';
+import { getFirstOpenOperation, sortOperations } from '@/utils/trade-operations';
 
 interface TradeOperationsEditorProps {
   operations: TradeOperation[];
   onChange: (ops: TradeOperation[]) => void;
   marginUnit: MarginUnit;
   symbol: string;
+  side: TradeSide;
+  leverage?: number;
   readOnly?: boolean;
   /** 新增「平仓」操作时回调，可用于确认关闭父订单 */
   onCloseOperationSaved?: () => void;
@@ -47,6 +55,8 @@ export function TradeOperationsEditor({
   onChange,
   marginUnit,
   symbol,
+  side,
+  leverage,
   readOnly = false,
   onCloseOperationSaved,
 }: TradeOperationsEditorProps) {
@@ -56,6 +66,25 @@ export function TradeOperationsEditor({
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyTradeOperation('open'));
   const [draftOpId, setDraftOpId] = useState(() => uuid());
+
+  const ledgerInput = useMemo(
+    () => ({ operations, side, marginUnit, leverage }),
+    [operations, side, marginUnit, leverage],
+  );
+  const ledger = useMemo(() => computeOpsLedger(ledgerInput), [ledgerInput]);
+  const firstOpenId = useMemo(() => getFirstOpenOperation({ operations })?.id, [operations]);
+  const qtyUnit = marginUnit === 'coin' ? extractBaseAsset(symbol) || '币' : '仓位';
+
+  const draftEstimate = useMemo(() => {
+    if (!adding && !editingId) return undefined;
+    return estimateReducePnl(ledgerInput, draft, editingId ?? undefined);
+  }, [adding, editingId, ledgerInput, draft]);
+
+  const draftWouldErode = useMemo(() => {
+    if (!adding && !editingId) return null;
+    if (draft.type !== 'reduce' && draft.type !== 'close') return null;
+    return wouldErodeBase(ledgerInput, draft, editingId ?? undefined);
+  }, [adding, editingId, draft, ledgerInput]);
 
   const activeOpId = editingId ?? (adding ? draftOpId : null);
 
@@ -91,6 +120,17 @@ export function TradeOperationsEditor({
     if (!draft.price || draft.price <= 0) {
       alert('请填写有效价格');
       return;
+    }
+
+    if ((draft.type === 'reduce' || draft.type === 'close') && draft.amount != null) {
+      const check = wouldErodeBase(ledgerInput, draft, editingId ?? undefined);
+      if (check.erode && check.baseQty > 0) {
+        const ok = confirm(
+          `这笔操作后仓位约 ${check.positionAfter}，将低于底仓 ${check.baseQty}。\n` +
+            '做T 通常只减「加仓/做T 部分」，误减底仓会把原始仓位吃掉。\n确定继续？',
+        );
+        if (!ok) return;
+      }
     }
 
     const ts = Date.now();
@@ -134,9 +174,11 @@ export function TradeOperationsEditor({
   };
 
   const removeOp = async (op: TradeOperation) => {
-    if (!confirm(`删除「${TRADE_OPERATION_TYPE_LABELS[op.type]}」操作记录？截图也会一并删除。`)) {
-      return;
-    }
+    const isBase = op.id === firstOpenId;
+    const msg = isBase
+      ? `「开仓」是底仓记录，删除后成本与做T 估算会失真。确定删除？截图也会一并删除。`
+      : `删除「${TRADE_OPERATION_TYPE_LABELS[op.type]}」操作记录？截图也会一并删除。`;
+    if (!confirm(msg)) return;
     await tradeRepo.removeOperationImages(op.id);
     onChange(operations.filter((o) => o.id !== op.id));
     if (editingId === op.id) cancelEdit();
@@ -146,22 +188,29 @@ export function TradeOperationsEditor({
 
   return (
     <div className="space-y-4">
+      {sorted.length > 0 && <OpsLedgerSummary ledger={ledger} qtyUnit={qtyUnit} />}
+
       {sorted.length === 0 && !adding && (
         <p className="text-sm text-[var(--color-text-secondary)]">
-          还没有操作记录。做T 时可在此添加开仓、加仓、减仓、平仓等明细。
+          还没有操作记录。建议先记一笔「开仓」作为底仓，再记录做T
+          加减仓；系统会按均价估算做T 盈亏，避免被交易所单笔显示迷惑。
         </p>
       )}
 
       <div className="space-y-2">
         {sorted.map((op) => {
           const active = editingId === op.id;
+          const isBase = op.id === firstOpenId;
+          const est = ledger.opEstimates[op.id];
           return (
             <div
               key={op.id}
               className={`rounded-xl border p-3 transition-colors ${
                 active
                   ? 'border-[var(--color-accent)]/40 bg-[var(--color-accent-glow)]'
-                  : 'border-[var(--color-border)] bg-[var(--color-bg-elevated)]'
+                  : isBase
+                    ? 'border-[var(--color-accent)]/25 bg-[var(--color-accent-glow)]/40'
+                    : 'border-[var(--color-border)] bg-[var(--color-bg-elevated)]'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
@@ -170,6 +219,11 @@ export function TradeOperationsEditor({
                     <span className="text-xs px-2 py-0.5 rounded-md bg-[var(--color-tag)] text-[var(--color-accent)] font-medium">
                       {TRADE_OPERATION_TYPE_LABELS[op.type]}
                     </span>
+                    {isBase && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--color-accent)] text-[var(--color-accent-on)] font-medium">
+                        底仓
+                      </span>
+                    )}
                     <span className="text-xs text-[var(--color-muted)] font-mono">
                       {formatDateTime(op.executedAt)}
                     </span>
@@ -186,6 +240,11 @@ export function TradeOperationsEditor({
                       <span className={`ml-2 ${pnlClass(op.pnlUsdt)}`}>{formatPnl(op.pnlUsdt)}</span>
                     )}
                   </p>
+                  {!hideAmounts && est != null && op.pnlUsdt == null && (
+                    <p className={`mt-0.5 text-[11px] font-mono ${pnlClass(est)}`}>
+                      相对均价估算 {formatPnl(est)}
+                    </p>
+                  )}
                   {op.note && (
                     <p className="mt-1 text-xs text-[var(--color-text-secondary)] line-clamp-2">
                       {op.note}
@@ -228,6 +287,12 @@ export function TradeOperationsEditor({
             {editingId ? '编辑操作' : '新增操作'}
           </h4>
 
+          {sorted.length === 0 && (
+            <p className="text-xs text-[var(--color-accent)] leading-relaxed">
+              第一笔建议选「开仓」并填齐数量：它会作为底仓，后续做T 减仓会相对底仓均价估算盈亏。
+            </p>
+          )}
+
           <TileRadioGroup
             label="操作类型"
             value={draft.type}
@@ -258,7 +323,14 @@ export function TradeOperationsEditor({
                 }
               />
             </Field>
-            <Field label={amountLabel(marginUnit, symbol)}>
+            <Field
+              label={amountLabel(marginUnit, symbol)}
+              hint={
+                ledger.calculable && (draft.type === 'reduce' || draft.type === 'close')
+                  ? `当前持仓约 ${ledger.positionQty}${qtyUnit ? ` ${qtyUnit}` : ''}，底仓 ${ledger.baseQty}`
+                  : undefined
+              }
+            >
               <Input
                 type="number"
                 step="any"
@@ -272,7 +344,7 @@ export function TradeOperationsEditor({
               />
             </Field>
             {showPnl && (
-              <Field label="本笔盈亏 (USDT)" hint="可选，以交易所为准">
+              <Field label="本笔盈亏 (USDT)" hint="可选，以交易所为准；下方有相对均价估算">
                 <Input
                   type="number"
                   step="any"
@@ -287,6 +359,19 @@ export function TradeOperationsEditor({
               </Field>
             )}
           </div>
+
+          {showPnl && draftEstimate != null && !hideAmounts && (
+            <p className={`text-xs font-mono ${pnlClass(draftEstimate)}`}>
+              相对当前均价估算本笔约 {formatPnl(draftEstimate)}（做T 看这个更不容易被单笔显示带偏）
+            </p>
+          )}
+
+          {draftWouldErode?.erode && (
+            <p className="text-xs text-[var(--color-warn)] leading-relaxed">
+              ⚠ 按当前数量保存后，仓位将低于底仓（约剩 {draftWouldErode.positionAfter} /
+              底仓 {draftWouldErode.baseQty}）。请确认不是误减原始仓位。
+            </p>
+          )}
 
           <Field label="操作复盘" hint="这笔加减仓做对了什么、做错了什么">
             <Textarea

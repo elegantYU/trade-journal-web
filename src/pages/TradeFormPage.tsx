@@ -427,6 +427,8 @@ export function TradeFormPage() {
             onChange={handleOperationsChange}
             marginUnit={form.marginUnit ?? 'usdt'}
             symbol={form.symbol}
+            side={form.side}
+            leverage={form.leverage}
             readOnly={opsReadOnly}
             onCloseOperationSaved={handleCloseOperationSaved}
           />
