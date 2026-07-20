@@ -64,12 +64,16 @@
 删除字段         → 先停止写入 → 两版只读兼容 → 再从类型移除
 ```
 
-### 6. 完成后
+### 6. 完成后（每次提交前必做）
 
-1. 追加 [changelog.md](./changelog.md)
-2. 若有 DB/Excel/localStorage 变更 → 更新 [data-schema.md](./data-schema.md)
-3. `npm run build` 通过
-4. 手工冒烟：旧数据场景（无 operations、仅有 marginUsdt 语义的旧导出若仍支持则测导入）
+1. **走一遍测试视角自查**，并把发现的问题与处理方式记入 [test-log.md](./test-log.md)（最新在最上，勿覆盖历史）。
+   - 至少覆盖：本次改动模块 + 相关数据流（同步/爆仓/导入导出/截图）。
+   - 每个问题标注严重级（P0/P1/P2）与处理方式（已修 / 已文档 / 待办）。
+   - P0 必须在提交前修复；P1 需给出处理或明确风险；P2 可记录后续跟进。
+2. `npx tsc --noEmit` 与 `npm run build` 通过。
+3. 手工冒烟：旧数据场景（无 operations、仅有 marginUsdt 语义的旧导出若仍支持则测导入）；涉及云端时补双端/换号冒烟。
+4. 追加 [changelog.md](./changelog.md)。
+5. 若有 DB/Excel/localStorage/云端 schema 变更 → 更新 [data-schema.md](./data-schema.md) / [cloud-schema.md](./cloud-schema.md)。
 
 ## 快速结论模板（可贴到对话）
 

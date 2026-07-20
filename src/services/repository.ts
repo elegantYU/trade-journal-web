@@ -3,15 +3,31 @@ import { db } from '@/db/database';
 import type {
   DailyReview,
   DailyReviewDraft,
+  SeasonSnapshot,
   StoredImage,
   TradeDraft,
   TradeOperation,
   TradeRecord,
 } from '@/types';
 import { sortReviewsByDate, sortTradesByTime } from '@/utils/excel-import';
+import { markDeleted, markDirty } from '@/services/sync/local-store';
+import type { SyncEntityType } from '@/types/cloud';
+import { CLOUD_IMAGE_SYNC_ENABLED } from '@/lib/firebase';
 
 function now() {
   return Date.now();
+}
+
+/** 入队待同步；永不因同步问题影响本地写入 */
+function enqueueDirty(type: SyncEntityType, id: string, updatedAt: number): void {
+  // 截图云同步未开启（免费版无 Storage）时，图片仅存本机，不入同步队列。
+  if (type === 'image' && !CLOUD_IMAGE_SYNC_ENABLED) return;
+  markDirty(type, id, updatedAt).catch(() => {});
+}
+
+function enqueueDeleted(type: SyncEntityType, id: string): void {
+  if (type === 'image' && !CLOUD_IMAGE_SYNC_ENABLED) return;
+  markDeleted(type, id).catch(() => {});
 }
 
 function normalizeTrade(t: TradeRecord): TradeRecord {
@@ -116,6 +132,7 @@ export const tradeRepo = {
       updatedAt: ts,
     };
     await db.trades.add(record);
+    enqueueDirty('trade', record.id, record.updatedAt);
     return record;
   },
 
@@ -133,24 +150,34 @@ export const tradeRepo = {
       updatedAt: now(),
     };
     await db.trades.put(updated);
+    enqueueDirty('trade', updated.id, updated.updatedAt);
     return updated;
   },
 
   async remove(id: string): Promise<void> {
     const trade = await this.getById(id);
+    const imageIds: string[] = [];
     await db.transaction('rw', [db.trades, db.images], async () => {
+      const ownImages = await db.images.where('tradeId').equals(id).toArray();
+      ownImages.forEach((img) => imageIds.push(img.id));
       await db.images.where('tradeId').equals(id).delete();
       if (trade) {
         for (const op of trade.operations) {
+          const opImages = await db.images.where('tradeId').equals(op.id).toArray();
+          opImages.forEach((img) => imageIds.push(img.id));
           await db.images.where('tradeId').equals(op.id).delete();
         }
       }
       await db.trades.delete(id);
     });
+    enqueueDeleted('trade', id);
+    imageIds.forEach((imgId) => enqueueDeleted('image', imgId));
   },
 
   async removeOperationImages(operationId: string): Promise<void> {
+    const opImages = await db.images.where('tradeId').equals(operationId).toArray();
     await db.images.where('tradeId').equals(operationId).delete();
+    opImages.forEach((img) => enqueueDeleted('image', img.id));
   },
 
   async removeJudgmentTag(tagId: string): Promise<void> {
@@ -158,14 +185,16 @@ export const tradeRepo = {
     const affected = all.filter((t) => t.judgmentTags.includes(tagId));
     if (!affected.length) return;
 
+    const ts = now();
     await db.transaction('rw', db.trades, async () => {
       for (const t of affected) {
         await db.trades.update(t.id, {
           judgmentTags: t.judgmentTags.filter((x) => x !== tagId),
-          updatedAt: now(),
+          updatedAt: ts,
         });
       }
     });
+    affected.forEach((t) => enqueueDirty('trade', t.id, ts));
   },
 };
 
@@ -186,6 +215,9 @@ export const imageRepo = {
     };
     await db.images.add(image);
     await appendImageIdToOwner(tradeId, image.id);
+    enqueueDirty('image', image.id, image.createdAt);
+    const owner = await findTradeOwningImageOwner(tradeId);
+    if (owner) enqueueDirty('trade', owner.id, now());
     return image;
   },
 
@@ -197,6 +229,9 @@ export const imageRepo = {
       await removeImageIdFromOwner(image.tradeId, imageId);
       await db.images.delete(imageId);
     });
+    enqueueDeleted('image', imageId);
+    const owner = await findTradeOwningImageOwner(image.tradeId);
+    if (owner) enqueueDirty('trade', owner.id, now());
   },
 
   async getBlobUrl(imageId: string): Promise<string | null> {
@@ -230,11 +265,39 @@ export const dailyReviewRepo = {
     if (existing) {
       const updated: DailyReview = { ...existing, ...draft, updatedAt: ts };
       await db.dailyReviews.put(updated);
+      enqueueDirty('dailyReview', updated.id, updated.updatedAt);
       return updated;
     }
     const created: DailyReview = { ...draft, id: uuid(), createdAt: ts, updatedAt: ts };
     await db.dailyReviews.add(created);
+    enqueueDirty('dailyReview', created.id, created.updatedAt);
     return created;
+  },
+
+  async remove(id: string): Promise<void> {
+    await db.dailyReviews.delete(id);
+    enqueueDeleted('dailyReview', id);
+  },
+};
+
+export const seasonRepo = {
+  async getAll(): Promise<SeasonSnapshot[]> {
+    const all = await db.seasons.toArray();
+    return all.sort((a, b) => b.endedAt - a.endedAt);
+  },
+
+  async getByPeakDesc(): Promise<SeasonSnapshot[]> {
+    const all = await db.seasons.toArray();
+    return all.sort((a, b) => b.stats.peakPnlUsdt - a.stats.peakPnlUsdt);
+  },
+
+  async count(): Promise<number> {
+    return db.seasons.count();
+  },
+
+  async add(snapshot: SeasonSnapshot): Promise<void> {
+    await db.seasons.put(snapshot);
+    enqueueDirty('season', snapshot.id, snapshot.updatedAt);
   },
 };
 

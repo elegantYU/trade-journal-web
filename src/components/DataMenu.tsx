@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { dailyReviewRepo, tradeRepo } from '@/services/repository';
 import { importExcelFile } from '@/services/data-import';
+import { BlowupDialog } from '@/components/BlowupDialog';
 import {
   exportAllExcel,
   exportDailyReviewsExcel,
@@ -12,6 +13,7 @@ export const DATA_IMPORTED_EVENT = 'trade-journal-data-imported';
 export function DataMenu() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [blowupOpen, setBlowupOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -141,7 +143,32 @@ export function DataMenu() {
           <p className="px-3 py-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border-subtle)] leading-relaxed">
             旧设备导出 → 新设备导入。相同 ID 会更新，日复盘按日期合并。截图需单独重新上传。
           </p>
+
+          <div className="my-1 border-t border-[var(--color-border-subtle)]" />
+          <p className="px-3 pt-1 pb-1 text-[10px] font-medium text-[var(--color-loss)] uppercase tracking-wide">
+            危险操作
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setBlowupOpen(true);
+            }}
+            className="interactive w-full px-3 py-2 text-left text-sm text-[var(--color-loss)] hover:bg-[var(--color-loss)]/10 transition-colors"
+          >
+            <div>爆仓重开</div>
+            <div className="text-[10px] text-[var(--color-muted)]">结算本期、清空数据、开启新赛季</div>
+          </button>
         </div>
+      )}
+
+      {blowupOpen && (
+        <BlowupDialog
+          onClose={(done) => {
+            setBlowupOpen(false);
+            if (done) window.dispatchEvent(new CustomEvent(DATA_IMPORTED_EVENT));
+          }}
+        />
       )}
     </div>
   );

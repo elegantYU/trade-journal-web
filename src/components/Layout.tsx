@@ -1,8 +1,12 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
+import { AuthMenu } from '@/components/AuthMenu';
 import { DataMenu } from '@/components/DataMenu';
 import { HidePnlToggle } from '@/components/HidePnlToggle';
+import { QuickAddButton } from '@/components/QuickAddButton';
+import { SyncDialog } from '@/components/SyncDialog';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { useHasSeasons } from '@/hooks/useHasSeasons';
 import { ensureAssetCache } from '@/services/asset-logo-service';
 
 const navItems = [
@@ -15,6 +19,7 @@ const navItems = [
 
 export function Layout() {
   const location = useLocation();
+  const hasSeasons = useHasSeasons();
   const isFormPage = location.pathname.includes('/edit') || location.pathname === '/trades/new';
 
   useEffect(() => {
@@ -58,6 +63,21 @@ export function Layout() {
                       {item.label}
                     </NavLink>
                   ))}
+                {hasSeasons && (
+                  <NavLink
+                    to="/leaderboard"
+                    end
+                    className={({ isActive }) =>
+                      `interactive px-3 py-1.5 rounded-xl text-sm transition-colors ${
+                        isActive
+                          ? 'bg-[var(--color-accent-glow)] text-[var(--color-accent)] font-medium'
+                          : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg-hover)]'
+                      }`
+                    }
+                  >
+                    榜单
+                  </NavLink>
+                )}
                 <NavLink
                   to="/trades/new"
                   className="interactive ml-1 px-3 py-1.5 rounded-xl text-sm font-medium bg-[var(--color-accent)] text-[var(--color-accent-on)] hover:opacity-90"
@@ -65,6 +85,8 @@ export function Layout() {
                   + 新交易
                 </NavLink>
               </nav>
+              <QuickAddButton />
+              <AuthMenu />
               <DataMenu />
               <HidePnlToggle />
               <ThemeToggle />
@@ -113,9 +135,11 @@ export function Layout() {
       )}
 
       <footer className="hidden md:block border-t border-[var(--color-border-subtle)] py-4 text-center text-xs text-[var(--color-muted)] space-y-1">
-        <p>数据保存在本机浏览器，不会上传到服务器</p>
-        <p>数据保存在本机；可通过右上角数据库图标导出/导入 Excel 跨设备迁移</p>
+        <p>数据保存在本机浏览器；登录后可选择同步到你的 Google 账号</p>
+        <p>可通过右上角数据库图标导出/导入 Excel 跨设备迁移</p>
       </footer>
+
+      <SyncDialog />
     </div>
   );
 }

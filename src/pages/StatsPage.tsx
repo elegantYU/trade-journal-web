@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DATA_IMPORTED_EVENT } from '@/components/DataMenu';
 import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
-import { tradeRepo } from '@/services/repository';
+import { seasonRepo, tradeRepo } from '@/services/repository';
 import type { StatsPeriod } from '@/utils/stats';
 import { computePeriodStats, periodLabel } from '@/utils/stats';
-import { formatPercent, pnlClass } from '@/utils/format';
+import { formatPercent, formatPnl, pnlClass } from '@/utils/format';
+import type { SeasonSnapshot } from '@/types';
 
 const PERIODS: StatsPeriod[] = [7, 30, 0];
 
@@ -13,12 +14,14 @@ export function StatsPage() {
   const { hideAmounts } = usePnlPrivacy();
   const [period, setPeriod] = useState<StatsPeriod>(30);
   const [trades, setTrades] = useState<Awaited<ReturnType<typeof tradeRepo.getAll>>>([]);
+  const [seasons, setSeasons] = useState<SeasonSnapshot[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = () => {
     setLoading(true);
-    tradeRepo.getAll().then((list) => {
+    Promise.all([tradeRepo.getAll(), seasonRepo.getAll()]).then(([list, seasonList]) => {
       setTrades(list);
+      setSeasons(seasonList);
       setLoading(false);
     });
   };
@@ -31,6 +34,10 @@ export function StatsPage() {
   }, []);
 
   const stats = useMemo(() => computePeriodStats(trades, period), [trades, period]);
+  const bestPeak = useMemo(
+    () => (seasons.length ? Math.max(...seasons.map((s) => s.stats.peakPnlUsdt)) : 0),
+    [seasons],
+  );
 
   return (
     <div className="page-container space-y-6 max-w-3xl">
@@ -38,6 +45,21 @@ export function StatsPage() {
         <h1 className="page-title">交易统计</h1>
         <p className="page-subtitle mt-1">看过程指标，比盯累计盈亏更有用</p>
       </div>
+
+      {seasons.length > 0 && (
+        <Link
+          to="/leaderboard"
+          className="interactive glass-card flex items-center justify-between p-4 hover:border-[var(--color-accent)]/40"
+        >
+          <div>
+            <div className="text-sm font-medium">历史榜单</div>
+            <div className="text-[11px] text-[var(--color-muted)]">
+              已爆仓 {seasons.length} 次 · 历史最高 {hideAmounts ? '••••' : formatPnl(bestPeak)}
+            </div>
+          </div>
+          <span className="text-[var(--color-accent)] text-sm">查看 →</span>
+        </Link>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {PERIODS.map((p) => (

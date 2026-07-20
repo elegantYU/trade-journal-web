@@ -3,6 +3,7 @@ import { Layout } from '@/components/Layout';
 import { HomePage } from '@/pages/HomePage';
 import { ReviewEditPage } from '@/pages/ReviewEditPage';
 import { ReviewListPage } from '@/pages/ReviewListPage';
+import { LeaderboardPage } from '@/pages/LeaderboardPage';
 import { StatsPage } from '@/pages/StatsPage';
 import { TradeDetailPage } from '@/pages/TradeDetailPage';
 import { TradeFormPage } from '@/pages/TradeFormPage';
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="review" element={<ReviewListPage />} />
         <Route path="review/:date" element={<ReviewEditPage />} />
         <Route path="stats" element={<StatsPage />} />
+        <Route path="leaderboard" element={<LeaderboardPage />} />
       </Route>
     </Routes>
   );

@@ -12,6 +12,170 @@
 
 ---
 
+## 2026-07-21 · 兼容 Firebase 免费版（截图云同步可开关）
+
+**问题**：项目用 Firebase 免费版（Spark），Storage 需 Blaze 付费方案才可用。原代码会尝试上传截图到 Storage，免费版下报错，导致同步状态误显「同步失败」——即使文字数据其实已同步成功。
+
+**方案**：
+- 新增开关 `CLOUD_IMAGE_SYNC_ENABLED`（读 env `VITE_CLOUD_IMAGE_SYNC`，默认关闭）。
+- 关闭时：`repository` 不再把图片入同步队列；`engine.push()` 清理历史遗留 image 队列项；`engine.pull()` 跳过拉取图片。文字数据（交易/日复盘/赛季）仍走 Firestore 正常同步。
+- 升级 Blaze 后设 `VITE_CLOUD_IMAGE_SYNC=on`，并发布 Storage 规则 + 配置 CORS 即可开启截图云同步。
+
+**数据影响**：免费版下截图仅存本机 IndexedDB（不跨设备）；本地/云端 schema 无变更。
+
+**破坏性**：无破坏。
+
+---
+
+## 2026-07-21 · 云同步测试视角自查与修复（P0/P1）
+
+**问题**：以测试视角审查云同步实现，发现若干缺陷。详见 [`test-log.md`](./test-log.md)。
+
+**方案**：
+- **P0 嵌套 undefined 崩同步**：`operations[]` 内 `amount/pnlUsdt` 为 `undefined`，`stripUndefined` 只清顶层，Firestore `setDoc` 遇嵌套 undefined 抛错，导致「做 T」交易 push 失败。改用 `initializeFirestore(app, { ignoreUndefinedProperties: true })` 全局递归忽略。
+- **P0 队首阻塞**：`push()` 单条失败即 `throw` 中断，一条坏记录永久卡住整个队列。改为单项失败记录后继续，循环末再抛汇总错误。
+- **P1 换号数据混淆**：`AuthMenu` 检测「登录账号 ≠ 绑定账号」时显示「同步已暂停」警告并提供「改用当前账号云端数据」逃生入口；该状态隐藏易误操作按钮。
+- **P1 截图跨端 CORS**：`CloudImageMetaDoc` 增加可选 `downloadURL`，`downloadImageBlob` 在 `getBytes` 失败时回退 `fetch(downloadURL)`；新增根目录 `storage.cors.json` 与配置说明（须手工 `gsutil cors set` 根治）。
+- **流程**：新增 [`test-log.md`](./test-log.md)；`change-checklist.md` §6 明确「每次提交前必跑测试视角自查并记录」。
+
+**数据影响**：云端 `images` 元数据新增可选字段 `downloadURL`（旧文档缺省不影响）；本地存储无变更。
+
+**破坏性**：无破坏（云端 schema 版本仍为 1，字段为可选新增）。
+
+---
+
+## 2026-07-20 · 历史榜单入口 + 弹窗居中修复
+
+**问题**：爆仓后找不到历史榜单入口；`BlowupDialog` 因顶栏 `backdrop-blur` 成为包含块，`fixed` 弹窗贴顶而非居中。
+
+**方案**：
+- `useHasSeasons` hook（监听数据变更事件）：有赛季记录时才显示入口
+- 入口三处：顶栏「榜单」（桌面端，有赛季时）、首页操作区「历史榜单」、统计页顶部入口卡
+- `BlowupDialog` / `QuickAddDialog` 改用 `createPortal` 挂到 `document.body`，脱离 blur 包含块，保证遮罩居中
+
+**数据影响**：仅 UI；无存储变更。
+
+**破坏性**：无破坏。
+
+---
+
+## 2026-07-20 · 快速记录（连续打损 / 超短线走人）
+
+**问题**：连续打损或超短线走人时订单多，逐条走完整表单太慢。
+
+**方案**：
+- `QuickAddDialog`：仅交易对（复用 `SymbolCombobox` + MRU）、方向、盈亏结果（亏/盈 + USDT/% 可选）、止损离场/情绪单快捷、一句话备注
+- 「保存并继续」连续录入：保留交易对与方向，清空盈亏与备注，顶部计数「本次已记录 N 笔」；「保存」则关闭
+- 入口：顶栏 ⚡ 图标（任意页面可开）+ 首页操作区「⚡ 快速记录」
+- 生成完整 `TradeRecord`（`status:'closed'`、开=平=当前时间、`entryPrice:0`），可稍后在详情补充；保存后派发数据变更事件刷新列表
+
+**数据影响**：走既有 `tradeRepo.create`，与普通交易同构；无 schema 变更；已登录则照常入队同步。
+
+**破坏性**：无破坏。
+
+---
+
+## 2026-07-20 · 开发者后门：一键清空本地+云端（测试用）
+
+**问题**：反复测试同步/爆仓需要快速把当前账号数据清干净。
+
+**方案**：
+- `cloud-repository.wipeAllCloudData(uid)`：物理删除 Firestore `trades/dailyReviews/images/seasons` + 用户根文档 + Storage 截图
+- `engine.devWipeAll()`：清云端（登录时）+ 清本地 Dexie 业务表与同步队列 + 重置 `syncState` + 清相关 localStorage（recent-symbols / last-form / custom-judgment-tags）
+- `main.tsx` 挂载到 `window.__wipeAll()`，控制台随时调用（未登录仅清本地）
+
+**数据影响**：仅在显式调用时清除；不影响正常流程。
+
+**破坏性**：无破坏（新增测试工具）。
+
+---
+
+## 2026-07-20 · 爆仓重开 + 赛季历史榜单（P4）
+
+**问题**：需要「爆仓」入口：结算当前成绩、清空数据、累计收益清零，并保留历次最高收益的历史榜单。
+
+**方案**：
+- **Dexie v6**：新增 `seasons` 表（赛季快照，不被爆仓清除）；`SyncEntityType` 增加 `season`，纳入云同步（Firestore `users/{uid}/seasons`）
+- **类型**：`SeasonSnapshot`（seasonNo / 起止 / stats：交易数·平仓数·复盘数·累计·峰值·结算 / resetReason / note）
+- **统计**：`computeBlowupStats` 按平仓时间累计求「最高收益(peak)」与「结算收益(final)」
+- **服务**：`season-service.performBlowup` — 结算并（可选）存榜 → 清除所选（交易含截图 / 日复盘；已登录经 tombstone 传播云端与其他设备）→ 切换新赛季序号 +1 → 触发同步
+- **UI**：`BlowupDialog`（预览成绩、多选清除范围、备注、输入「爆仓」确认）挂在 `DataMenu` 危险操作区；`LeaderboardPage`（`/leaderboard`，按峰值排名）；`StatsPage` 爆仓后出现「历史榜单」入口卡
+- **赛季指针**：`syncState.currentSeasonId/No`（离线可用），登录后同步到云端根文档
+- 尊重隐私开关：金额隐藏时榜单以 `••••` 展示
+
+**数据影响**：新增 IndexedDB `seasons` 表；`trades/dailyReviews` 无字段变更；爆仓为用户显式操作且二次确认。
+
+**破坏性**：无破坏（仅新增表 + 显式清除操作）。
+
+---
+
+## 2026-07-20 · 云端同步落地（P1–P3：登录绑定 + 增删改查 + 截图）
+
+**问题**：已通 Google 登录与云端资源，需前端实现云端数据的增删改查与多端安全同步。
+
+**方案**：
+- **Dexie v5**：新增 `syncState`（绑定账号 / 拉取游标）、`syncQueue`（dirty/deleted 队列）两张表；**不改**既有业务表字段
+- **同步层**（`src/services/sync/`）：
+  - `local-store`：队列增删、`markDirty/markDeleted/markSynced`、dirty 事件
+  - `cloud-repository`：Firestore（trades / dailyReviews / images 元数据 / 用户根文档）+ Storage（截图 Blob）增删改查与映射；软删除 `deletedAt`
+  - `engine`：绑定状态机（首次绑定 / 同账号增量 / 换号保护）、`pull`+`push`、LWW 冲突、在线/离线与 debounce 推送
+- **写入接入**：`repository` 各写操作后入队，`catch` 兜底不阻塞本地
+- **UI**：`useSync` + 顶栏 `AuthMenu` 同步状态（已同步 / 同步中 / N 条待同步 / 失败）与操作（立即同步、从云端重新下载、清除本机保留云端）；`SyncDialog` 首次绑定与换号弹窗
+- 本地优先不变：未登录行为与此前一致；截图沿用现有前端压缩后上传 `users/{uid}/images/{id}.jpg`
+- 契约见 [cloud-schema.md](./cloud-schema.md)
+
+**数据影响**：新增 IndexedDB 两表 + `trade-journal-device-id` 键；无既有字段语义变更。云端按 `users/{uid}/...` 隔离。
+
+**破坏性**：无破坏（Dexie 仅新增表）。
+
+**待办**：Firestore/Storage 安全规则需在控制台发布（见 cloud-schema §14）；爆仓 / 赛季 / 历史榜单（P4）与偏好同步（P5）后续实现。
+
+---
+
+## 2026-07-20 · 云端数据模型文档（cloud-schema）
+
+**问题**：Google 登录已通，需定 Firestore / Storage / 本地同步层结构，避免多端串号与爆仓功能返工。
+
+**方案**：
+- 新增 [`docs/cloud-schema.md`](./cloud-schema.md)：用户根文档、trades / dailyReviews / images / seasons 集合；Storage 路径；本地 `syncState` / `syncQueue`；账号绑定状态机；软删除与赛季重置；`schemaVersion` + `extensions` 扩展约定
+- 更新 `docs/README.md`、`data-schema.md` 交叉引用
+
+**数据影响**：仅文档；未改 IndexedDB 版本与运行时行为。
+
+**破坏性**：无破坏。
+
+---
+
+## 2026-07-20 · Google 登录入口（本地可测）
+
+**问题**：已接 Firebase 配置，但界面无登录入口，无法验证 Google Auth。
+
+**方案**：
+- `auth` 服务：`signInWithPopup`（Google）/ `signOut`，错误码转中文提示
+- `useAuth` + 顶栏 `AuthMenu`：未登录显示「登录」，已登录显示头像/邮箱与退出
+- 明确提示：云同步尚未开启，数据仍仅本机
+
+**数据影响**：无 IndexedDB / localStorage / Excel 变更；不上传交易数据。
+
+**破坏性**：无破坏。
+
+---
+
+## 2026-07-20 · 接入 Firebase 配置（Auth / Firestore / Storage 就绪）
+
+**问题**：需 Google 登录与云端同步，项目为静态站，需先落地 Firebase 客户端配置。
+
+**方案**：
+- 依赖 `firebase`；配置走 `VITE_FIREBASE_*`（`.env` / `.env.example`）
+- `src/lib/firebase.ts` 初始化 App、Auth、Firestore、Storage；Analytics 按环境可选启用
+- 本阶段仅基建，未改登录 UI / 同步逻辑 / 本地 schema
+
+**数据影响**：无 IndexedDB / localStorage / Excel 变更。
+
+**破坏性**：无破坏。
+
+---
+
 ## 2026-07-17 · 做T：底仓提示 + 成本/已实现盈亏估算
 
 **问题**：做T 时交易所单笔常显示浮亏，实际加减仓已赚钱；用户也容易误减原始底仓。

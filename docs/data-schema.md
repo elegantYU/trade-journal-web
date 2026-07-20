@@ -1,9 +1,9 @@
 # 数据模型与 IndexedDB 版本
 
-用户数据 **100% 本地**：`TradeJournalDB`（Dexie）+ 部分偏好在 `localStorage`。  
+用户数据默认在浏览器本地（IndexedDB）；已登录用户可选 Firebase 云同步，模型见 [cloud-schema.md](./cloud-schema.md)。  
 改 schema 前必读 [change-checklist.md](./change-checklist.md)，并更新本页与 [changelog.md](./changelog.md)。
 
-## 当前 DB 版本：4
+## 当前 DB 版本：6
 
 定义位置：[`src/db/database.ts`](../src/db/database.ts)
 
@@ -13,6 +13,8 @@
 | 2 | + `binanceAssets`, `cacheMeta` | 新表，无 trade 字段改动 |
 | 3 | 保证金字段迁移 | `marginUsdt` → `marginAmount`；默认 `marginUnit: 'usdt'` |
 | 4 | 做T 子操作 | 补 `operations: []` |
+| 5 | 云同步 | + `syncState`, `syncQueue`（仅新增表，无 upgrade，业务字段不变） |
+| 6 | 爆仓 / 赛季榜单 | + `seasons`（仅新增表，无 upgrade） |
 
 ### 表与主键
 
@@ -23,6 +25,9 @@
 | dailyReviews | id | date, createdAt | 按 date 业务唯一 |
 | binanceAssets | asset | — | logo 缓存 |
 | cacheMeta | id | — | logo 缓存元数据 |
+| syncState | id | — | 云同步单例（绑定账号、拉取游标、当前赛季）；见 [cloud-schema.md](./cloud-schema.md) §10 |
+| syncQueue | entityKey | entityType, dirty, deleted | 待同步实体队列 |
+| seasons | id | seasonNo, endedAt | 爆仓/赛季快照（历史榜单）；不被爆仓清除 |
 
 ## TradeRecord（父订单）要点
 
@@ -61,6 +66,7 @@
 | `trade-journal-recent-symbols` | 交易对 MRU 列表 JSON `string[]` | 缺省可读 last-form.symbol |
 | `trade-journal-last-form` | 表单偏好；曾含 `marginUsdt`，读时映射到 `marginAmount`；保存时同步 push recent symbol | 改结构需兼容旧 JSON |
 | `trade-journal-custom-judgment-tags` | 自定义入场标签 | 删键则用户自定义标签丢失 |
+| `trade-journal-device-id` | 本机设备 UUID（同步排障用） | 生成后不变，可安全删键重建 |
 
 ## Excel 契约
 

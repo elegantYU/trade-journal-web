@@ -135,6 +135,48 @@ export function computePeriodStats(trades: TradeRecord[], days: StatsPeriod): Pe
   };
 }
 
+export interface BlowupStats {
+  tradeCount: number;
+  closedTradeCount: number;
+  totalPnlUsdt: number;
+  /** 按平仓时间累加时出现过的最高累计收益 */
+  peakPnlUsdt: number;
+  finalPnlUsdt: number;
+  /** 当前数据里最早开仓时间，作为赛季起点近似 */
+  startedAt: number;
+}
+
+/** 爆仓/重置时汇总当前全部交易的赛季成绩 */
+export function computeBlowupStats(trades: TradeRecord[]): BlowupStats {
+  const closed = trades
+    .filter((t) => t.status === 'closed' && t.pnlUsdt != null)
+    .sort((a, b) => (a.closedAt ?? a.openedAt) - (b.closedAt ?? b.openedAt));
+
+  let running = 0;
+  let peak = 0;
+  let hasAny = false;
+  for (const t of closed) {
+    running += t.pnlUsdt ?? 0;
+    if (!hasAny || running > peak) {
+      peak = running;
+      hasAny = true;
+    }
+  }
+
+  const startedAt = trades.length
+    ? Math.min(...trades.map((t) => t.openedAt ?? t.createdAt ?? Date.now()))
+    : Date.now();
+
+  return {
+    tradeCount: trades.length,
+    closedTradeCount: closed.length,
+    totalPnlUsdt: Math.round(running * 100) / 100,
+    peakPnlUsdt: Math.round((hasAny ? peak : 0) * 100) / 100,
+    finalPnlUsdt: Math.round(running * 100) / 100,
+    startedAt,
+  };
+}
+
 export function periodLabel(days: StatsPeriod): string {
   if (days === 7) return '近 7 天';
   if (days === 30) return '近 30 天';

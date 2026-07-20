@@ -130,6 +130,36 @@ export interface DailyReview {
 
 export type DailyReviewDraft = Omit<DailyReview, 'id' | 'createdAt' | 'updatedAt'>;
 
+export type SeasonResetReason = 'blowup' | 'manual_reset';
+
+/** 赛季快照（爆仓 / 手动重置时生成，用于历史榜单；见 docs/cloud-schema.md §8） */
+export interface SeasonSnapshot {
+  id: string;
+  seasonNo: number;
+  startedAt: number;
+  endedAt: number;
+  stats: {
+    tradeCount: number;
+    closedTradeCount: number;
+    reviewCount: number;
+    /** 本赛季累计已实现盈亏（USDT） */
+    totalPnlUsdt: number;
+    /** 本赛季过程中出现过的最高累计收益 */
+    peakPnlUsdt: number;
+    /** 重置时最终累计收益 */
+    finalPnlUsdt: number;
+  };
+  resetReason: SeasonResetReason;
+  note?: string;
+  resetOptions?: {
+    clearTrades: boolean;
+    clearDailyReviews: boolean;
+    clearCloud: boolean;
+  };
+  createdAt: number;
+  updatedAt: number;
+}
+
 export const JUDGMENT_TAG_LABELS: Record<JudgmentTag, string> = {
   breakout: '突破',
   pullback: '回调',

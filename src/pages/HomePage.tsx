@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 import { DATA_IMPORTED_EVENT } from '@/components/DataMenu';
+import { QuickAddDialog } from '@/components/QuickAddDialog';
 import { ReviewCard } from '@/components/ReviewCard';
 import { TradeCard } from '@/components/TradeCard';
 import { YesterdayRuleBanner } from '@/components/YesterdayRuleBanner';
 import { Button } from '@/components/ui/Button';
 import { usePnlPrivacy } from '@/hooks/usePnlPrivacy';
+import { useHasSeasons } from '@/hooks/useHasSeasons';
 import { dailyReviewRepo, tradeRepo } from '@/services/repository';
 import type { DailyReview, RuleFollowed, TradeRecord } from '@/types';
 import { computeStats, emptyDailyReview, isToday, todayKey, yesterdayKey } from '@/utils/format';
@@ -15,6 +17,8 @@ import { needsTradeReview } from '@/utils/trade-calc';
 
 export function HomePage() {
   const { hideAmounts } = usePnlPrivacy();
+  const hasSeasons = useHasSeasons();
+  const [quickOpen, setQuickOpen] = useState(false);
   const [trades, setTrades] = useState<TradeRecord[]>([]);
   const [todayReview, setTodayReview] = useState<DailyReview | undefined>();
   const [yesterdayReview, setYesterdayReview] = useState<DailyReview | undefined>();
@@ -124,6 +128,9 @@ export function HomePage() {
         <Link to="/trades/new">
           <Button>+ 记录新交易</Button>
         </Link>
+        <Button variant="secondary" onClick={() => setQuickOpen(true)}>
+          ⚡ 快速记录
+        </Button>
         <Link to={`/review/${todayKey()}`}>
           <Button variant="secondary">
             {todayReview ? '编辑今日复盘' : '写今日复盘'}
@@ -132,6 +139,11 @@ export function HomePage() {
         <Link to="/stats">
           <Button variant="ghost">查看统计</Button>
         </Link>
+        {hasSeasons && (
+          <Link to="/leaderboard">
+            <Button variant="ghost">历史榜单</Button>
+          </Link>
+        )}
       </div>
 
       {unreviewed.length > 0 && (
@@ -191,6 +203,8 @@ export function HomePage() {
           </div>
         )}
       </section>
+
+      {quickOpen && <QuickAddDialog onClose={() => setQuickOpen(false)} />}
     </div>
   );
 }
