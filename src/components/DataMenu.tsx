@@ -103,10 +103,7 @@ export function DataMenu() {
 
       <button
         type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
+        onClick={() => setOpen((v) => !v)}
         disabled={busy}
         className="interactive flex h-8 w-8 items-center justify-center rounded-xl text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg-hover)] transition-colors disabled:opacity-50"
         title="数据导入 / 导出"
